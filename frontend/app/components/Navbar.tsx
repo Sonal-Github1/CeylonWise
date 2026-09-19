@@ -16,8 +16,8 @@ export default function Navbar() {
               <Image 
                 src="/images/logo.png" 
                 alt="CeylonWise Logo" 
-                width={150} 
-                height={150} 
+                width={100} 
+                height={100} 
                 className="object-contain w-full h-full"
                 priority
               />
