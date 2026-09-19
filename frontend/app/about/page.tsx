@@ -12,11 +12,11 @@ export default function AboutPage() {
 
       {/* Main Container with pt-36 to clear fixed navbar */}
       <div className="relative z-10 flex-1 max-w-5xl mx-auto w-full px-6 pt-36 pb-16 space-y-12">
-        
+
         {/* Header Hero Section */}
         <div className="text-center max-w-3xl mx-auto space-y-4">
           <div className="inline-flex items-center gap-2 bg-amber-50 border border-amber-200/60 px-3.5 py-1.5 rounded-full text-xs font-semibold text-[#1B3B2B] shadow-sm">
-            <GraduationCap className="w-4 h-4 text-[#C29B38]" /> 
+            <GraduationCap className="w-4 h-4 text-[#C29B38]" />
             <span>Undergraduate Degree Project • OUSL</span>
           </div>
           <h1 className="text-4xl sm:text-5xl lg:text-6xl font-serif font-bold text-[#1B3B2B] tracking-tight">
@@ -45,7 +45,7 @@ export default function AboutPage() {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              
+
               {/* Member 1: Polgampola */}
               <div className="bg-gray-50 p-5 rounded-2xl border border-amber-900/10 flex flex-col justify-between space-y-3">
                 <div className="space-y-1">
@@ -53,9 +53,9 @@ export default function AboutPage() {
                   <h4 className="font-serif font-bold text-base text-[#1B3B2B]">P.R.N.D. Polgampola</h4>
                   <p className="text-xs text-gray-500">Dataset curation, recommendation engine & seasonal filtering.</p>
                 </div>
-                <a 
-                  href="https://linkedin.com" 
-                  target="_blank" 
+                <a
+                  href="https://linkedin.com"
+                  target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1B3B2B] hover:text-[#C29B38] transition pt-2 border-t border-gray-200/60"
                 >
@@ -71,9 +71,9 @@ export default function AboutPage() {
                   <h4 className="font-serif font-bold text-base text-[#1B3B2B]">A.B.R. Induwara</h4>
                   <p className="text-xs text-gray-500">Database design, K-Means clustering & route optimization.</p>
                 </div>
-                <a 
-                  href="https://linkedin.com" 
-                  target="_blank" 
+                <a
+                  href="https://linkedin.com"
+                  target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1B3B2B] hover:text-[#C29B38] transition pt-2 border-t border-gray-200/60"
                 >
@@ -89,9 +89,9 @@ export default function AboutPage() {
                   <h4 className="font-serif font-bold text-base text-[#1B3B2B]">K.S.A. Fernando</h4>
                   <p className="text-xs text-gray-500">Architecture, Questionnaire flow, map integration & interface design.</p>
                 </div>
-                <a 
-                  href="https://www.linkedin.com/in/sonal-fernando-a169b1338/" 
-                  target="_blank" 
+                <a
+                  href="https://www.linkedin.com/in/sonal-fernando-a169b1338/"
+                  target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1B3B2B] hover:text-[#C29B38] transition pt-2 border-t border-gray-200/60"
                 >
@@ -152,7 +152,7 @@ export default function AboutPage() {
               Explore curated regions, map out custom waypoints, and keep your personal travel journal organized in one intuitive platform.
             </p>
           </div>
-          <a 
+          <a
             href="/destinations"
             className="px-6 py-3.5 rounded-xl bg-[#C29B38] text-white font-semibold text-xs uppercase tracking-wider hover:bg-[#A9832A] transition shadow-lg shrink-0 flex items-center gap-2"
           >

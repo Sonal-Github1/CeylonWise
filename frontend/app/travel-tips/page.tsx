@@ -15,11 +15,11 @@ export default function TravelTipsPage() {
 
       {/* Main Container with pt-36 to clear fixed navbar */}
       <div className="relative z-10 flex-1 max-w-6xl mx-auto w-full px-6 pt-36 pb-16 space-y-12">
-        
+
         {/* Header Section */}
         <div className="text-center max-w-3xl mx-auto space-y-4">
           <div className="inline-flex items-center gap-2 bg-amber-50 border border-amber-200/60 px-3.5 py-1.5 rounded-full text-xs font-semibold text-[#1B3B2B] shadow-sm">
-            <ShieldCheck className="w-4 h-4 text-[#C29B38]" /> 
+            <ShieldCheck className="w-4 h-4 text-[#C29B38]" />
             <span>Traveler Guide & Essential Knowledge</span>
           </div>
           <h1 className="text-4xl sm:text-5xl font-serif font-bold text-[#1B3B2B] tracking-tight">
@@ -34,41 +34,37 @@ export default function TravelTipsPage() {
         <div className="flex justify-center gap-2 flex-wrap">
           <button
             onClick={() => setActiveTab('all')}
-            className={`px-5 py-2.5 rounded-2xl text-xs font-bold transition shadow-sm border ${
-              activeTab === 'all'
+            className={`px-5 py-2.5 rounded-2xl text-xs font-bold transition shadow-sm border ${activeTab === 'all'
                 ? 'bg-[#1B3B2B] text-white border-[#1B3B2B]'
                 : 'bg-white text-gray-700 border-amber-900/10 hover:bg-amber-50/50'
-            }`}
+              }`}
           >
             All Tips
           </button>
           <button
             onClick={() => setActiveTab('weather')}
-            className={`px-5 py-2.5 rounded-2xl text-xs font-bold transition shadow-sm border ${
-              activeTab === 'weather'
+            className={`px-5 py-2.5 rounded-2xl text-xs font-bold transition shadow-sm border ${activeTab === 'weather'
                 ? 'bg-[#1B3B2B] text-white border-[#1B3B2B]'
                 : 'bg-white text-gray-700 border-amber-900/10 hover:bg-amber-50/50'
-            }`}
+              }`}
           >
             Weather & Monsoons
           </button>
           <button
             onClick={() => setActiveTab('transport')}
-            className={`px-5 py-2.5 rounded-2xl text-xs font-bold transition shadow-sm border ${
-              activeTab === 'transport'
+            className={`px-5 py-2.5 rounded-2xl text-xs font-bold transition shadow-sm border ${activeTab === 'transport'
                 ? 'bg-[#1B3B2B] text-white border-[#1B3B2B]'
                 : 'bg-white text-gray-700 border-amber-900/10 hover:bg-amber-50/50'
-            }`}
+              }`}
           >
             Transport & Trains
           </button>
           <button
             onClick={() => setActiveTab('culture')}
-            className={`px-5 py-2.5 rounded-2xl text-xs font-bold transition shadow-sm border ${
-              activeTab === 'culture'
+            className={`px-5 py-2.5 rounded-2xl text-xs font-bold transition shadow-sm border ${activeTab === 'culture'
                 ? 'bg-[#1B3B2B] text-white border-[#1B3B2B]'
                 : 'bg-white text-gray-700 border-amber-900/10 hover:bg-amber-50/50'
-            }`}
+              }`}
           >
             Culture & Etiquette
           </button>
@@ -76,7 +72,7 @@ export default function TravelTipsPage() {
 
         {/* Grid of Practical Advice Cards */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          
+
           {/* Tip Card 1: Monsoon Weather */}
           {(activeTab === 'all' || activeTab === 'weather') && (
             <div className="bg-white rounded-3xl p-8 shadow-xl border border-amber-900/10 flex flex-col justify-between space-y-6">

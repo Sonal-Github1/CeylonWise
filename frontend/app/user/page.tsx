@@ -11,10 +11,10 @@ export default function UserDashboardPage() {
 
   // Authenticated User Profile Data
   const user = {
-    name: 'Kurukulasuriya Sonal Anjana Fernando',
-    location: 'Negombo, Sri Lanka',
+    name: 'Name',
+    location: 'Location',
     joinDate: 'May 2026',
-    avatarText: 'KS',
+    avatarText: 'N',
   };
 
   // Mock Data for User's Previous Trips, Routes, and Notes
