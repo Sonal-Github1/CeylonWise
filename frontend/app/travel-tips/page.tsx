@@ -4,10 +4,10 @@
 
 import { useState } from 'react';
 import Navbar from '../components/Navbar';
-import { ShieldCheck, CloudSun, Train, Compass, Info, DollarSign, HeartHandshake, CheckCircle2 } from 'lucide-react';
+import { ShieldCheck, CloudSun, Train, Compass, Info, DollarSign, HeartHandshake, CheckCircle2, AlertTriangle } from 'lucide-react';
 
 export default function TravelTipsPage() {
-  const [activeTab, setActiveTab] = useState<'all' | 'weather' | 'transport' | 'culture'>('all');
+  const [activeTab, setActiveTab] = useState<'all' | 'weather' | 'transport' | 'culture' | 'laws'>('all');
 
   return (
     <main className="min-h-screen text-[#2A211C] relative bg-[#FBF9F5] flex flex-col">
@@ -23,10 +23,10 @@ export default function TravelTipsPage() {
             <span>Traveler Guide & Essential Knowledge</span>
           </div>
           <h1 className="text-4xl sm:text-5xl font-serif font-bold text-[#1B3B2B] tracking-tight">
-            Sri Lanka Travel Tips
+            Sri Lanka Travel Tips & Laws
           </h1>
           <p className="text-sm sm:text-base text-gray-600 font-medium leading-relaxed">
-            Navigate the island like a seasoned local. Master the monsoon patterns, secure scenic transport, and travel with cultural awareness.
+            Navigate the island safely as a seasoned local. Master the monsoon patterns, secure transport, understand cultural etiquette, and stay informed on local laws.
           </p>
         </div>
 
@@ -68,10 +68,134 @@ export default function TravelTipsPage() {
           >
             Culture & Etiquette
           </button>
+          <button
+            onClick={() => setActiveTab('laws')}
+            className={`px-5 py-2.5 rounded-2xl text-xs font-bold transition shadow-sm border ${activeTab === 'laws'
+                ? 'bg-[#1B3B2B] text-white border-[#1B3B2B]'
+                : 'bg-white text-gray-700 border-amber-900/10 hover:bg-amber-50/50'
+              }`}
+          >
+            Laws & Regulations
+          </button>
         </div>
 
         {/* Grid of Practical Advice Cards */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+
+          {/* LAW CARD 1: Buddha Image & Religious Offenses */}
+          {(activeTab === 'all' || activeTab === 'laws') && (
+            <div className="bg-white rounded-3xl p-8 shadow-xl border border-red-900/10 flex flex-col justify-between space-y-6">
+              <div className="space-y-4">
+                <div className="w-12 h-12 rounded-2xl bg-red-50 text-red-600 flex items-center justify-center font-bold shadow-sm border border-red-100">
+                  <AlertTriangle className="w-6 h-6" />
+                </div>
+                <div className="space-y-2">
+                  <span className="text-[10px] uppercase font-bold text-red-600 tracking-widest">Legal Warning</span>
+                  <h3 className="font-serif font-bold text-xl text-[#1B3B2B]">Buddha Image & Religious Laws</h3>
+                  <p className="text-xs text-gray-600 font-medium leading-relaxed">
+                    Disrespecting Buddhist statues, artifacts, or symbols is a serious criminal offense in Sri Lanka. Posing with your back turned to a Buddha statue for photos or having visible Buddha tattoos can lead to detention, heavy fines, entry refusals, or immediate deportation.
+                  </p>
+                </div>
+              </div>
+              <ul className="space-y-2 pt-4 border-t border-gray-100 text-xs text-gray-700 font-medium">
+                <li className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-red-600 shrink-0" /> Never pose or take selfies with your back to Buddha statues.
+                </li>
+              </ul>
+            </div>
+          )}
+
+          {/* LAW CARD 2: Zero-Tolerance Drug Laws */}
+          {(activeTab === 'all' || activeTab === 'laws') && (
+            <div className="bg-white rounded-3xl p-8 shadow-xl border border-red-900/10 flex flex-col justify-between space-y-6">
+              <div className="space-y-4">
+                <div className="w-12 h-12 rounded-2xl bg-red-50 text-red-600 flex items-center justify-center font-bold shadow-sm border border-red-100">
+                  <AlertTriangle className="w-6 h-6" />
+                </div>
+                <div className="space-y-2">
+                  <span className="text-[10px] uppercase font-bold text-red-600 tracking-widest">Strict Offense</span>
+                  <h3 className="font-serif font-bold text-xl text-[#1B3B2B]">Severe Drug Penalties</h3>
+                  <p className="text-xs text-gray-600 font-medium leading-relaxed">
+                    Sri Lanka maintains extremely rigid laws regarding illicit drugs. Possession, use, or trafficking of narcotics—including cannabis and synthetic substances—carries lengthy prison terms, heavy fines, or even capital punishment under local laws.
+                  </p>
+                </div>
+              </div>
+              <ul className="space-y-2 pt-4 border-t border-gray-100 text-xs text-gray-700 font-medium">
+                <li className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-red-600 shrink-0" /> Avoid carrying or handling unregulated substances completely.
+                </li>
+              </ul>
+            </div>
+          )}
+
+          {/* LAW CARD 3: Drone Regulations */}
+          {(activeTab === 'all' || activeTab === 'laws') && (
+            <div className="bg-white rounded-3xl p-8 shadow-xl border border-amber-900/10 flex flex-col justify-between space-y-6">
+              <div className="space-y-4">
+                <div className="w-12 h-12 rounded-2xl bg-amber-50 text-[#C29B38] flex items-center justify-center font-bold shadow-sm border border-amber-100">
+                  <Compass className="w-6 h-6" />
+                </div>
+                <div className="space-y-2">
+                  <span className="text-[10px] uppercase font-bold text-[#C29B38] tracking-widest">Aviation Law</span>
+                  <h3 className="font-serif font-bold text-xl text-[#1B3B2B]">Drone & Aerial Photography Rules</h3>
+                  <p className="text-xs text-gray-600 font-medium leading-relaxed">
+                    Flying drones near religious shrines, historical landmarks, government installations, or military bases without prior official approval from the Civil Aviation Authority and Ministry of Defense is strictly prohibited and leads to immediate confiscation.
+                  </p>
+                </div>
+              </div>
+              <ul className="space-y-2 pt-4 border-t border-gray-100 text-xs text-gray-700 font-medium">
+                <li className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-[#1B3B2B] shrink-0" /> Always secure clearance before flying drones anywhere on the island.
+                </li>
+              </ul>
+            </div>
+          )}
+
+          {/* LAW CARD 4: Vaping & E-Cigarettes Ban */}
+          {(activeTab === 'all' || activeTab === 'laws') && (
+            <div className="bg-white rounded-3xl p-8 shadow-xl border border-amber-900/10 flex flex-col justify-between space-y-6">
+              <div className="space-y-4">
+                <div className="w-12 h-12 rounded-2xl bg-amber-50 text-[#C29B38] flex items-center justify-center font-bold shadow-sm border border-amber-100">
+                  <ShieldCheck className="w-6 h-6" />
+                </div>
+                <div className="space-y-2">
+                  <span className="text-[10px] uppercase font-bold text-[#C29B38] tracking-widest">Customs Law</span>
+                  <h3 className="font-serif font-bold text-xl text-[#1B3B2B]">E-Cigarettes & Vapes Ban</h3>
+                  <p className="text-xs text-gray-600 font-medium leading-relaxed">
+                    The import, sale, and public use of electronic cigarettes, vapes, and refill cartridges are completely banned under Sri Lankan law. Customs officials routinely inspect baggage upon arrival and confiscate devices, even if intended solely for personal transit.
+                  </p>
+                </div>
+              </div>
+              <ul className="space-y-2 pt-4 border-t border-gray-100 text-xs text-gray-700 font-medium">
+                <li className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-[#1B3B2B] shrink-0" /> Leave e-cigarettes and vaping equipment at home.
+                </li>
+              </ul>
+            </div>
+          )}
+
+          {/* LAW CARD 5: Poya Days & Alcohol Regulations */}
+          {(activeTab === 'all' || activeTab === 'laws') && (
+            <div className="bg-white rounded-3xl p-8 shadow-xl border border-amber-900/10 flex flex-col justify-between space-y-6">
+              <div className="space-y-4">
+                <div className="w-12 h-12 rounded-2xl bg-amber-50 text-[#C29B38] flex items-center justify-center font-bold shadow-sm border border-amber-100">
+                  <Info className="w-6 h-6" />
+                </div>
+                <div className="space-y-2">
+                  <span className="text-[10px] uppercase font-bold text-[#C29B38] tracking-widest">Cultural Law</span>
+                  <h3 className="font-serif font-bold text-xl text-[#1B3B2B]">Full Moon (Poya Day) Alcohol Restrictions</h3>
+                  <p className="text-xs text-gray-600 font-medium leading-relaxed">
+                    Poya days occur monthly on every full moon and are sacred national Buddhist holidays. By law, the sale of alcohol and meat is strictly prohibited nationwide in restaurants, hotel bars, supermarkets, and liquor outlets.
+                  </p>
+                </div>
+              </div>
+              <ul className="space-y-2 pt-4 border-t border-gray-100 text-xs text-gray-700 font-medium">
+                <li className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-[#1B3B2B] shrink-0" /> Check local calendar dates for Poya days before planning celebrations.
+                </li>
+              </ul>
+            </div>
+          )}
 
           {/* Tip Card 1: Monsoon Weather */}
           {(activeTab === 'all' || activeTab === 'weather') && (
@@ -136,7 +260,7 @@ export default function TravelTipsPage() {
               </div>
               <ul className="space-y-2 pt-4 border-t border-gray-100 text-xs text-gray-700 font-medium">
                 <li className="flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-[#1B3B2B] shrink-0" /> Never pose with your back turned to Buddha statues.
+                  <CheckCircle2 className="w-4 h-4 text-[#1B3B2B] shrink-0" /> Dress modestly and respect sacred architectural spaces.
                 </li>
               </ul>
             </div>
@@ -165,52 +289,6 @@ export default function TravelTipsPage() {
             </div>
           )}
 
-          {/* Tip Card 5: Navigation & Distances */}
-          {(activeTab === 'all' || activeTab === 'weather') && (
-            <div className="bg-white rounded-3xl p-8 shadow-xl border border-amber-900/10 flex flex-col justify-between space-y-6">
-              <div className="space-y-4">
-                <div className="w-12 h-12 rounded-2xl bg-amber-50 text-[#C29B38] flex items-center justify-center font-bold shadow-sm border border-amber-100">
-                  <Compass className="w-6 h-6" />
-                </div>
-                <div className="space-y-2">
-                  <span className="text-[10px] uppercase font-bold text-[#C29B38] tracking-widest">Geography</span>
-                  <h3 className="font-serif font-bold text-xl text-[#1B3B2B]">Mind the Terrain & Drive Times</h3>
-                  <p className="text-xs text-gray-600 font-medium leading-relaxed">
-                    Distances on a map can be deceiving. Winding hill-country roads mean driving speeds average around 40-50 km/h. Plan fewer stops to avoid travel fatigue.
-                  </p>
-                </div>
-              </div>
-              <ul className="space-y-2 pt-4 border-t border-gray-100 text-xs text-gray-700 font-medium">
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-[#1B3B2B] shrink-0" /> Use the CeylonWise Route Planner to accurately pace your days.
-                </li>
-              </ul>
-            </div>
-          )}
-
-          {/* Tip Card 6: Local Cuisine */}
-          {(activeTab === 'all' || activeTab === 'culture') && (
-            <div className="bg-white rounded-3xl p-8 shadow-xl border border-amber-900/10 flex flex-col justify-between space-y-6">
-              <div className="space-y-4">
-                <div className="w-12 h-12 rounded-2xl bg-amber-50 text-[#C29B38] flex items-center justify-center font-bold shadow-sm border border-amber-100">
-                  <Info className="w-6 h-6" />
-                </div>
-                <div className="space-y-2">
-                  <span className="text-[10px] uppercase font-bold text-[#C29B38] tracking-widest">Gastronomy</span>
-                  <h3 className="font-serif font-bold text-xl text-[#1B3B2B]">Rice & Curry Spice Levels</h3>
-                  <p className="text-xs text-gray-600 font-medium leading-relaxed">
-                    Authentic Sri Lankan rice and curry packs incredible flavor spiced with fresh coconut milk, curry leaves, and chillies. If you have a mild palate, don't hesitate to request less spice!
-                  </p>
-                </div>
-              </div>
-              <ul className="space-y-2 pt-4 border-t border-gray-100 text-xs text-gray-700 font-medium">
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-[#1B3B2B] shrink-0" /> Try fresh king coconut (Thambili) on the roadside.
-                </li>
-              </ul>
-            </div>
-          )}
-
         </div>
 
         {/* Bottom Banner */}
@@ -222,7 +300,7 @@ export default function TravelTipsPage() {
             </p>
           </div>
           <a
-            href="/Route-Planner"
+            href="/"
             className="px-6 py-3.5 rounded-xl bg-[#C29B38] text-white text-xs font-bold uppercase tracking-wider hover:bg-[#A9832A] transition shadow-md shrink-0"
           >
             Launch Route Planner

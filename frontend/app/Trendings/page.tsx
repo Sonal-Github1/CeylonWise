@@ -15,13 +15,12 @@ interface TrendingSpot {
   seasonStatus: string;
   weather: string;
   description: string;
-  imageBg: string;
 }
 
 export default function TrendingsPage() {
-  const [selectedCategory, setSelectedCategory] = useState<'all' | 'hill' | 'beach' | 'cultural'>('all');
+  const [selectedCategory, setSelectedCategory] = useState<'all' | 'hill' | 'beach' | 'cultural' | 'wildlife'>('all');
 
-  // Structured dataset ready for future API integration
+  // Expanded dataset with more trending places across Sri Lanka (no pictures)
   const trendingSpots: TrendingSpot[] = [
     {
       id: '1',
@@ -32,7 +31,6 @@ export default function TrendingsPage() {
       seasonStatus: 'Peak Dry Season',
       weather: '22°C • Sunny & Clear',
       description: 'The iconic misty mountain vistas and architectural marvels are experiencing record foot traffic this season.',
-      imageBg: 'from-emerald-900/80 to-[#1B3B2B]',
     },
     {
       id: '2',
@@ -43,7 +41,6 @@ export default function TrendingsPage() {
       seasonStatus: 'Ideal Sea Conditions',
       weather: '29°C • Tropical Breeze',
       description: 'Prime window for blue whale excursions and vibrant beachside evening culture along the southern coast.',
-      imageBg: 'from-amber-800/80 to-[#C29B38]',
     },
     {
       id: '3',
@@ -54,7 +51,6 @@ export default function TrendingsPage() {
       seasonStatus: 'Favorable Weather',
       weather: '31°C • Warm & Bright',
       description: 'Early morning sunrises overlooking ancient royal water gardens remain a top viral bucket-list experience.',
-      imageBg: 'from-stone-800/80 to-[#2A211C]',
     },
     {
       id: '4',
@@ -65,7 +61,66 @@ export default function TrendingsPage() {
       seasonStatus: 'East Coast Peak',
       weather: '30°C • Excellent Swells',
       description: 'The premier destination for international surf enthusiasts and laid-back coastal community living.',
-      imageBg: 'from-teal-900/80 to-[#1B3B2B]',
+    },
+    {
+      id: '5',
+      title: 'Yala National Park Safari',
+      region: 'Southern & Uva Province',
+      category: 'wildlife',
+      popularityScore: '94% Traveler Interest',
+      seasonStatus: 'High Leopard Sightings',
+      weather: '32°C • Dry & Clear',
+      description: 'Unprecedented wildlife activity reported this month with frequent leopard and elephant sightings across Block 1.',
+    },
+    {
+      id: '6',
+      title: 'Nuwara Eliya Tea Trails & Horton Plains',
+      region: 'Central Province',
+      category: 'hill',
+      popularityScore: '90% Traveler Interest',
+      seasonStatus: 'Crisp Mountain Air',
+      weather: '18°C • Misty & Fresh',
+      description: 'Travelers are flocking to World’s End precipice hikes and historic colonial-era tea factory tours.',
+    },
+    {
+      id: '7',
+      title: 'Galle Fort Ramparts & Sunset Walks',
+      region: 'Southern Province',
+      category: 'cultural',
+      popularityScore: '89% Traveler Interest',
+      seasonStatus: 'Ideal Evening Weather',
+      weather: '28°C • Breezy Coast',
+      description: 'Lively boutique art galleries, sunset lighthouse gatherings, and historical walking tours are drawing high engagement.',
+    },
+    {
+      id: '8',
+      title: 'Trincomalee & Pigeon Island Marine Park',
+      region: 'Eastern Province',
+      category: 'beach',
+      popularityScore: '86% Traveler Interest',
+      seasonStatus: 'East Coast Season',
+      weather: '31°C • Crystal Waters',
+      description: 'World-class snorkeling, pristine coral reefs, and calm turquoise waters make Nilaveli and Uppuveli top hotspots.',
+    },
+    {
+      id: '9',
+      title: 'Anuradhapura Sacred Ancient City',
+      region: 'North Central Province',
+      category: 'cultural',
+      popularityScore: '84% Traveler Interest',
+      seasonStatus: 'Peaceful Pilgrimage Season',
+      weather: '33°C • Sunny',
+      description: 'Vast ancient stupas and the sacred Sri Maha Bodhi tree continue to attract deep cultural exploration tours.',
+    },
+    {
+      id: '10',
+      title: 'Udawalawe Elephant Transit Home',
+      region: 'Sabaragamuwa Province',
+      category: 'wildlife',
+      popularityScore: '87% Traveler Interest',
+      seasonStatus: 'Active Feeding Times',
+      weather: '30°C • Warm',
+      description: 'A major favorite for families and conservation enthusiasts observing orphaned baby elephants during feeding sessions.',
     }
   ];
 
@@ -90,7 +145,7 @@ export default function TrendingsPage() {
             Trending in Sri Lanka
           </h1>
           <p className="text-sm sm:text-base text-gray-600 font-medium leading-relaxed">
-            Discover what travelers are most excited about right now, optimized for seasonal weather and current island demand.
+            Explore a comprehensive list of what travelers are most excited about right now, optimized for seasonal weather and current island demand.
           </p>
         </div>
 
@@ -119,7 +174,7 @@ export default function TrendingsPage() {
               Ready to connect with live backend recommendation algorithms or live tourism telemetry feeds.
             </p>
             <a
-              href="/Route-Planner"
+              href="/"
               className="inline-flex items-center justify-center w-full py-2.5 rounded-xl bg-[#C29B38] text-white text-xs font-bold tracking-wider uppercase hover:bg-[#A9832A] transition shadow-md"
             >
               Plan Route to Spot
@@ -136,7 +191,7 @@ export default function TrendingsPage() {
                 : 'bg-white text-gray-700 border-amber-900/10 hover:bg-amber-50/50'
               }`}
           >
-            All Trending
+            All Trending ({trendingSpots.length})
           </button>
           <button
             onClick={() => setSelectedCategory('hill')}
@@ -164,6 +219,15 @@ export default function TrendingsPage() {
               }`}
           >
             Cultural Heritage
+          </button>
+          <button
+            onClick={() => setSelectedCategory('wildlife')}
+            className={`px-5 py-2.5 rounded-2xl text-xs font-bold transition shadow-sm border ${selectedCategory === 'wildlife'
+                ? 'bg-[#1B3B2B] text-white border-[#1B3B2B]'
+                : 'bg-white text-gray-700 border-amber-900/10 hover:bg-amber-50/50'
+              }`}
+          >
+            Wildlife & Safaris
           </button>
         </div>
 
@@ -208,7 +272,7 @@ export default function TrendingsPage() {
                 </span>
 
                 <a
-                  href="/Route-Planner"
+                  href="/"
                   className="inline-flex items-center gap-1 text-xs font-bold text-[#C29B38] hover:text-[#1B3B2B] transition"
                 >
                   <span>Add to Route</span>

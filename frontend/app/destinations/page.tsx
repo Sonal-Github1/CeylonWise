@@ -12,6 +12,7 @@ export default function DestinationsPage() {
       name: 'Sigiriya & The Cultural Triangle',
       category: 'Ancient Heritage',
       region: 'Central Province',
+      image: '/images/destinations/sigiriya.jpg',
       description: 'Home to the iconic ancient rock fortress, magnificent frescoes, and sweeping panoramic views of surrounding lush jungles.',
       highlights: ['Lion Rock', 'Pidurangala', 'Ancient Frescoes'],
     },
@@ -20,6 +21,7 @@ export default function DestinationsPage() {
       name: 'Ella & The Hill Country',
       category: 'Nature & Highlands',
       region: 'Uva Province',
+      image: '/images/destinations/ell.jpg',
       description: 'A misty mountain village surrounded by emerald tea plantations, cascading waterfalls, and the legendary Nine Arch Bridge.',
       highlights: ['Nine Arch Bridge', 'Little Adam’s Peak', 'Ravana Falls'],
     },
@@ -28,6 +30,7 @@ export default function DestinationsPage() {
       name: 'Galle Fort & The Southern Coast',
       category: 'Coastal & History',
       region: 'Southern Province',
+      image: '/images/destinations/gal.jpg',
       description: 'A 17th-century UNESCO World Heritage Dutch colonial fort filled with boutique cafes, artisan shops, and stunning ocean ramparts.',
       highlights: ['Dutch Fort Ramparts', 'Mirissa Whale Watching', 'Unawatuna Beach'],
     },
@@ -36,8 +39,45 @@ export default function DestinationsPage() {
       name: 'Kandy & The Sacred City',
       category: 'Culture & Spirituality',
       region: 'Central Province',
+      image: '/images/destinations/kan.jpg',
       description: 'The cultural capital nestled around a serene lake, famous for housing the sacred Temple of the Tooth Relic.',
       highlights: ['Temple of the Tooth', 'Kandy Lake', 'Royal Botanical Gardens'],
+    },
+    {
+      id: 5,
+      name: 'Yala National Park',
+      category: 'Wildlife & Safari',
+      region: 'Southern & Uva Province',
+      image: '/images/destinations/yala.jpg',
+      description: 'Sri Lanka’s premier wildlife sanctuary renowned for having one of the highest leopard densities in the world, alongside elephants and sloth bears.',
+      highlights: ['Leopard Safaris', 'Wildlife Tracking', 'Scenic Coastline'],
+    },
+    {
+      id: 6,
+      name: 'Nuwara Eliya (Little England)',
+      category: 'Highlands & Tea',
+      region: 'Central Province',
+      image: '/images/destinations/eilya.jpg',
+      description: 'Set against Sri Lanka’s highest peaks, known for its cool climate, colonial-era architecture, vast tea estates, and cascading waterfalls.',
+      highlights: ['Horton Plains', 'Tea Factory Tours', 'Gregory Lake'],
+    },
+    {
+      id: 7,
+      name: 'Mirissa & The Coastal South',
+      category: 'Beach & Marine Life',
+      region: 'Southern Province',
+      image: '/images/destinations/miri.jpg',
+      description: 'A tropical beach paradise famous for world-class blue whale watching, coconut tree hill viewpoints, and vibrant sunset beach bars.',
+      highlights: ['Whale Watching', 'Coconut Tree Hill', 'Secret Beach'],
+    },
+    {
+      id: 8,
+      name: 'Sigiriya & Polonnaruwa Ruins',
+      category: 'Ancient Kingdom',
+      region: 'North Central Province',
+      image: '/images/destinations/anur.jpg',
+      description: 'Explore the remarkably preserved medieval capital of Sri Lanka featuring ancient royal palaces, towering Buddha statues, and stone temples.',
+      highlights: ['Gal Vihara', 'Ancient Royal Palace', 'Parakrama Samudraya'],
     },
   ];
 
@@ -62,48 +102,69 @@ export default function DestinationsPage() {
         </div>
 
         {/* Destinations Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-8 pt-4">
           {destinations.map((dest) => (
             <div 
               key={dest.id} 
-              className="bg-white rounded-3xl p-8 shadow-xl border border-amber-900/10 flex flex-col justify-between space-y-6 hover:shadow-2xl transition"
+              className="bg-white rounded-3xl overflow-hidden shadow-xl border border-amber-900/10 flex flex-col justify-between hover:shadow-2xl transition group"
             >
-              <div className="space-y-3">
-                <div className="flex justify-between items-center">
-                  <span className="text-[11px] font-bold bg-amber-50 text-[#C29B38] px-3 py-1 rounded-full border border-amber-100 uppercase tracking-wider">
+              {/* Image Banner Space */}
+              <div className="relative h-56 w-full bg-gray-100 overflow-hidden">
+                {/* Actual image rendering from public/images/destinations */}
+                <img 
+                  src={dest.image} 
+                  alt={dest.name} 
+                  className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition duration-500"
+                />
+                
+                {/* Dark gradient overlay for badge visibility */}
+                <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent z-10"></div>
+
+                {/* Floating Region Tag */}
+                <div className="absolute top-4 right-4 z-20 bg-white/90 backdrop-blur-md px-3 py-1 rounded-full shadow-md border border-white/40 flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 text-[#C29B38]" />
+                  <span className="text-xs font-bold text-[#1B3B2B]">{dest.region}</span>
+                </div>
+
+                {/* Floating Category Tag */}
+                <div className="absolute bottom-4 left-4 z-20">
+                  <span className="text-[11px] font-bold bg-[#1B3B2B] text-white px-3 py-1 rounded-full shadow-md tracking-wider uppercase">
                     {dest.category}
                   </span>
-                  <span className="text-xs text-gray-400 font-medium flex items-center gap-1">
-                    <MapPin className="w-3.5 h-3.5 text-[#C29B38]" /> {dest.region}
-                  </span>
                 </div>
-
-                <h3 className="text-2xl font-serif font-bold text-[#1B3B2B]">
-                  {dest.name}
-                </h3>
-
-                <p className="text-xs sm:text-sm text-gray-600 font-medium leading-relaxed">
-                  {dest.description}
-                </p>
               </div>
 
-              <div className="space-y-4 pt-4 border-t border-gray-100">
-                <div className="flex flex-wrap gap-2">
-                  {dest.highlights.map((highlight, index) => (
-                    <span 
-                      key={index} 
-                      className="text-[11px] bg-gray-50 text-gray-700 font-semibold px-2.5 py-1 rounded-lg border border-gray-200"
-                    >
-                      {highlight}
-                    </span>
-                  ))}
+              {/* Content Section */}
+              <div className="p-8 flex flex-col justify-between flex-1 space-y-6">
+                <div className="space-y-3">
+                  <h3 className="text-2xl font-serif font-bold text-[#1B3B2B]">
+                    {dest.name}
+                  </h3>
+
+                  <p className="text-xs sm:text-sm text-gray-600 font-medium leading-relaxed">
+                    {dest.description}
+                  </p>
                 </div>
 
-                <button className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-[#1B3B2B] text-white text-xs font-semibold hover:bg-[#132a1e] transition shadow-sm">
-                  <span>View Itinerary Routes</span>
-                  <ArrowRight className="w-4 h-4 text-[#C29B38]" />
-                </button>
+                <div className="space-y-4 pt-4 border-t border-gray-100">
+                  <div className="flex flex-wrap gap-2">
+                    {dest.highlights.map((highlight, index) => (
+                      <span 
+                        key={index} 
+                        className="text-[11px] bg-gray-50 text-gray-700 font-semibold px-2.5 py-1 rounded-lg border border-gray-200"
+                      >
+                        {highlight}
+                      </span>
+                    ))}
+                  </div>
+
+                  <button className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-[#1B3B2B] text-white text-xs font-semibold hover:bg-[#132a1e] transition shadow-sm">
+                    <span>View Itinerary Routes</span>
+                    <ArrowRight className="w-4 h-4 text-[#C29B38]" />
+                  </button>
+                </div>
               </div>
+
             </div>
           ))}
         </div>
