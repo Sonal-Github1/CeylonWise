@@ -20,7 +20,7 @@ interface InteractiveMapProps {
   startPoint: string;
   destination: string;
   waypoints: string[];
-  transportMode: 'car' | 'train' | 'bus';
+  transportMode: 'car' | 'train' | 'bus' | 'bike';
 }
 
 export default function InteractiveMap({
@@ -51,6 +51,8 @@ export default function InteractiveMap({
     let mode = window.google.maps.TravelMode.DRIVING;
     if (transportMode === 'train' || transportMode === 'bus') {
       mode = window.google.maps.TravelMode.TRANSIT;
+    } else if (transportMode === 'bike') {
+      mode = window.google.maps.TravelMode.BICYCLING;
     }
 
     directionsService.route(

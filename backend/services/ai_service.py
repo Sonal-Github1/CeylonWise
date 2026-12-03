@@ -65,3 +65,5 @@ def generate_ai_itinerary(req):
                 {"day": 1, "title": "Exploration Day", "activities": ["Explore recommended hotspots", "Local cuisine tasting"]}
             ]
         }
+        print("Returning fallback data:", fallback)
+        return fallback

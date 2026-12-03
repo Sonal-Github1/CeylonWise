@@ -2,24 +2,21 @@
 
 import { useEffect, useState } from 'react';
 import Navbar from './components/Navbar';
-import { MapPin, Navigation, Route, Car, Train, Bus, Plus, Sparkles, Layers, Calculator, RefreshCw } from 'lucide-react';
+import { MapPin, Navigation, Route, Car, Train, Bus, Bike, Plus, Sparkles, Layers, Calculator } from 'lucide-react';
 import InteractiveMap from './components/InteractiveMap';
+import ItinerarySlideDeck from './components/ItinerarySlideDeck';
 
 export default function Home() {
-  const [prompt, setPrompt] = useState('');
   const [loading, setLoading] = useState(false);
   const [itinerary, setItinerary] = useState<any>(null);
+  const [showSlideModal, setShowSlideModal] = useState(false);
+
   // New interactive questionnaire & parameter states
   const [userFeedback, setUserFeedback] = useState('');
   const [travelType, setTravelType] = useState('Cultural & Heritage');
   const [groupCategory, setGroupCategory] = useState('Couple');
   const [budgetLevel, setBudgetLevel] = useState('Moderate (2-3)');
   const [durationDays, setDurationDays] = useState('5 Days');
-
-  // Presentation / Results State
-  const [journeyResult, setJourneyResult] = useState<any>(null);
-  const [activeSlide, setActiveSlide] = useState(0);
-  const [isGeneratingJourney, setIsGeneratingJourney] = useState(false);
 
   const travelStyles = [
     'Cultural & Heritage',
@@ -38,32 +35,6 @@ export default function Home() {
     estimatedDurationHours: 5.6,
     totalStops: 3
   });
-
-  const handleGenerateJourneyBlueprint = async () => {
-    setIsGeneratingJourney(true);
-    try {
-      const response = await fetch('http://localhost:8000/api/recommend', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          prompt: userFeedback || `A ${durationDays} ${travelType} trip for a ${groupCategory.toLowerCase()}`,
-          travelType,
-          groupCategory,
-          budgetLevel,
-          durationDays,
-        }),
-      });
-      const data = await response.json();
-      if (data.success) {
-        setJourneyResult(data.optimizedItinerary);
-        setActiveSlide(0);
-      }
-    } catch (error) {
-      console.error('Failed to generate journey blueprint:', error);
-    } finally {
-      setIsGeneratingJourney(false);
-    }
-  };
   const [optimizing, setOptimizing] = useState(false);
 
   const handleOptimizeRoute = async () => {
@@ -91,22 +62,25 @@ export default function Home() {
   };
 
   const handleGenerate = async () => {
-    if (!prompt.trim()) return;
+    if (!userFeedback.trim()) return;
     setLoading(true);
     try {
       const response = await fetch('http://localhost:8000/api/recommend', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          prompt: prompt,
-          groupType: 'Friends & Group',
-          budgetLevel: 3
+          prompt: userFeedback,
+          groupType: groupCategory,
+          budgetLevel: budgetLevel,
+          travelType,
+          durationDays,
         }),
       });
       const data = await response.json();
-      if (data.success) {
-        setItinerary(data.optimizedItinerary);
-        console.log("Itinerary generated from backend:", data.optimizedItinerary);
+      const resultObj = data.optimizedItinerary || data;
+      if (resultObj) {
+        setItinerary(resultObj);
+        console.log("Itinerary generated from backend:", resultObj);
       }
     } catch (error) {
       console.error('Failed to connect to Python backend:', error);
@@ -117,7 +91,7 @@ export default function Home() {
 
   const [startPoint, setStartPoint] = useState('Bandaranaike International Airport, Negombo');
   const [destination, setDestination] = useState('Ella, Uva Province');
-  const [transportMode, setTransportMode] = useState<'car' | 'train' | 'bus'>('car');
+  const [transportMode, setTransportMode] = useState<'car' | 'train' | 'bus' | 'bike'>('car');
   const [waypoints, setWaypoints] = useState<string[]>(['Kandy', 'Nuwara Eliya']);
   const [newWaypoint, setNewWaypoint] = useState('');
 
@@ -135,67 +109,13 @@ export default function Home() {
 
   const [baseCurrency, setBaseCurrency] = useState('USD');
   const [exchangeRate, setExchangeRate] = useState<number>(305);
-  const [loadingRate, setLoadingRate] = useState(false);
 
-  const [items, setItems] = useState([
-    { id: 1, name: 'Accommodation (per night)', cost: 50, days: 3 },
-    { id: 2, name: 'Transport & Tuktuks', cost: 20, days: 3 },
-    { id: 3, name: 'Food & Dining (per day)', cost: 30, days: 3 },
-    { id: 4, name: 'Activities & Safari Entry', cost: 70, days: 1 },
+  const [items] = useState([
+    { id: 1, name: 'Accommodation & Stay', cost: 60, days: 5 },
+    { id: 2, name: 'Transport & Fuel / Passes', cost: 25, days: 5 },
+    { id: 3, name: 'Food & Local Dining', cost: 30, days: 5 },
+    { id: 4, name: 'Activities & Park Entry Fees', cost: 50, days: 2 },
   ]);
-
-  const [newItemName, setNewItemName] = useState('');
-  const [newItemCost, setNewItemCost] = useState('');
-  const [newItemDays, setNewItemDays] = useState('1');
-
-  useEffect(() => {
-    async function fetchRates() {
-      setLoadingRate(true);
-      try {
-        const res = await fetch(`https://open.er-api.com/v6/latest/${baseCurrency}`);
-        const data = await res.json();
-        if (data && data.rates && data.rates.LKR) {
-          setExchangeRate(data.rates.LKR);
-        }
-      } catch (error) {
-        console.error('Failed to fetch live exchange rate', error);
-      } finally {
-        setLoadingRate(false);
-      }
-    }
-    fetchRates();
-  }, [baseCurrency]);
-
-  const handleCostChange = (id: number, val: string) => {
-    const num = parseFloat(val) || 0;
-    setItems(items.map(item => item.id === id ? { ...item, cost: num } : item));
-  };
-
-  const handleDaysChange = (id: number, val: string) => {
-    const num = parseInt(val) || 1;
-    setItems(items.map(item => item.id === id ? { ...item, days: num } : item));
-  };
-
-  const addItem = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newItemName || !newItemCost) return;
-    setItems([
-      ...items,
-      {
-        id: Date.now(),
-        name: newItemName,
-        cost: parseFloat(newItemCost) || 0,
-        days: parseInt(newItemDays) || 1,
-      },
-    ]);
-    setNewItemName('');
-    setNewItemCost('');
-    setNewItemDays('1');
-  };
-
-  const removeItem = (id: number) => {
-    setItems(items.filter(item => item.id !== id));
-  };
 
   const totalInBase = items.reduce((acc, curr) => acc + (curr.cost * curr.days), 0);
   const totalInLKR = totalInBase * exchangeRate;
@@ -217,32 +137,15 @@ export default function Home() {
               <p className="text-xs sm:text-sm uppercase tracking-[0.25em] text-[#1B3B2B] font-bold mb-2">
                 DISCOVER THE TIMELESS BEAUTY OF
               </p>
-              <h1 className="text-6xl sm:text-7xl lg:text-8xl font-serif text-[#1B3B2B] mb-3 tracking-tight font-normal">
+              <h1
+                className="text-6xl sm:text-7xl lg:text-8xl font-serif text-[#1B3B2B] mb-3 tracking-tight font-normal"
+                style={{ WebkitTextStroke: '0.2px white' }}
+              >
                 Sri Lanka
               </h1>
               <p className="text-base sm:text-lg text-white max-w-xl mb-6 font-medium leading-relaxed drop-shadow-md">
                 Ancient heritage. Breathtaking landscapes. Unforgettable journeys.
               </p>
-            </div>
-
-            {/* Pill Search Input */}
-            <div className="flex items-center bg-white rounded-full p-2 shadow-xl max-w-xl border border-amber-900/10">
-              <span className="pl-4 text-[#C29B38] text-lg">📍</span>
-              <input
-                type="text"
-                value={prompt}
-                onChange={(e) => setPrompt(e.target.value)}
-                placeholder="Where do you want to go?"
-                className="w-full px-4 text-gray-900 focus:outline-none bg-transparent text-sm sm:text-base placeholder:text-gray-400 font-medium"
-              />
-              <button
-                type="button"
-                onClick={handleGenerate}
-                disabled={loading}
-                className="bg-[#b47a1e] text-white w-12 h-12 rounded-full font-medium hover:bg-[#966316] transition shadow-md disabled:opacity-50 flex items-center justify-center text-lg shrink-0"
-              >
-                {loading ? '...' : '→'}
-              </button>
             </div>
           </div>
 
@@ -271,7 +174,7 @@ export default function Home() {
               <div
                 className="fade-in-down rounded-3xl p-8 text-center space-y-3"
                 style={{
-                  backgroundColor: 'rgba(255, 255, 255, 0.45)', // More transparent glassy look
+                  backgroundColor: 'rgba(255, 255, 255, 0.45)',
                   backdropFilter: 'blur(20px)',
                   WebkitBackdropFilter: 'blur(20px)',
                   border: '1px solid rgba(255, 255, 255, 0.4)',
@@ -282,59 +185,9 @@ export default function Home() {
                 <p className="text-xs font-bold tracking-widest text-[#1B3B2B] uppercase">Crafting your custom itinerary...</p>
               </div>
             )}
-
-            {itinerary && !loading && (
-              <div
-                className="fade-in-down rounded-3xl p-6 text-[#2A211C] max-h-[500px] overflow-y-auto"
-                style={{
-                  backgroundColor: 'rgba(255, 255, 255, 0.5)', // Increased transparency (50% see-through)
-                  backdropFilter: 'blur(24px)',
-                  WebkitBackdropFilter: 'blur(24px)',
-                  border: '1px solid rgba(255, 255, 255, 0.4)',
-                  boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)'
-                }}
-              >
-                <div className="flex justify-between items-center mb-4 border-b border-black/10 pb-3">
-                  <div>
-                    <span className="text-[10px] font-bold uppercase tracking-widest text-[#C29B38]">AI Recommended Plan</span>
-                    <h3 className="text-lg font-serif font-bold text-[#1B3B2B]">{itinerary.title}</h3>
-                  </div>
-                  <button
-                    onClick={() => setItinerary(null)}
-                    className="text-gray-600 hover:text-red-600 text-xs font-bold px-2 py-1 transition"
-                  >
-                    ✕
-                  </button>
-                </div>
-
-                <div className="space-y-3">
-                  {itinerary.days?.map((day: any) => (
-                    <div
-                      key={day.day}
-                      className="p-3.5 rounded-2xl shadow-sm border border-white/40"
-                      style={{ backgroundColor: 'rgba(253, 251, 247, 0.65)' }}
-                    >
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="text-xs font-bold text-[#C29B38]">Day {day.day}</span>
-                        <span className="text-[11px] font-semibold text-[#1B3B2B]">{day.title}</span>
-                      </div>
-                      <ul className="space-y-1 mt-2">
-                        {day.activities.map((act: string, idx: number) => (
-                          <li key={idx} className="text-xs text-gray-800 flex items-center gap-2">
-                            <span className="w-1.5 h-1.5 rounded-full bg-[#1B3B2B] shrink-0"></span>
-                            {act}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
           </div>
 
         </div>
-        ...
 
         {/* Bottom Feature Highlights Bar with Lighter Frosted Look */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 pt-6 border-t border-white/30 max-w-7xl mx-auto w-full mt-8 z-10">
@@ -415,8 +268,7 @@ export default function Home() {
                       key={style}
                       type="button"
                       onClick={() => setTravelType(style)}
-                      className={`p-2.5 rounded-xl text-[11px] font-medium border transition-all text-center ${travelType === style ? 'bg-[#1B3B2B] text-white border-[#1B3B2B] font-bold shadow-sm' : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'
-                        }`}
+                      className={`p-2.5 rounded-xl text-[11px] font-medium border transition-all text-center ${travelType === style ? 'bg-[#1B3B2B] text-white border-[#1B3B2B] font-bold shadow-sm' : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'}`}
                     >
                       {style}
                     </button>
@@ -433,8 +285,7 @@ export default function Home() {
                       key={group}
                       type="button"
                       onClick={() => setGroupCategory(group)}
-                      className={`p-2.5 rounded-xl text-[11px] font-medium border transition-all text-center ${groupCategory === group ? 'bg-[#1B3B2B] text-white border-[#1B3B2B] font-bold shadow-sm' : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'
-                        }`}
+                      className={`p-2.5 rounded-xl text-[11px] font-medium border transition-all text-center ${groupCategory === group ? 'bg-[#1B3B2B] text-white border-[#1B3B2B] font-bold shadow-sm' : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'}`}
                     >
                       {group}
                     </button>
@@ -477,18 +328,18 @@ export default function Home() {
               {/* Transport Mode Selector */}
               <div className="space-y-2">
                 <label className="text-xs font-bold uppercase tracking-wider text-gray-500">Mode of Transport</label>
-                <div className="grid grid-cols-3 gap-2">
-                  {(['car', 'train', 'bus'] as const).map((m) => (
+                <div className="grid grid-cols-4 gap-2">
+                  {(['car', 'train', 'bus', 'bike'] as const).map((m) => (
                     <button
                       key={m}
                       type="button"
                       onClick={() => setTransportMode(m)}
-                      className={`flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-semibold border transition ${transportMode === m ? 'bg-[#1B3B2B] text-white border-[#1B3B2B]' : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'
-                        }`}
+                      className={`flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-semibold border transition ${transportMode === m ? 'bg-[#1B3B2B] text-white border-[#1B3B2B]' : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'}`}
                     >
                       {m === 'car' && <Car className="w-3.5 h-3.5" />}
                       {m === 'train' && <Train className="w-3.5 h-3.5" />}
                       {m === 'bus' && <Bus className="w-3.5 h-3.5" />}
+                      {m === 'bike' && <Bike className="w-3.5 h-3.5" />}
                       {m.charAt(0).toUpperCase() + m.slice(1)}
                     </button>
                   ))}
@@ -566,19 +417,20 @@ export default function Home() {
 
           </div>
 
-          {/* Right Panel: Google Maps Mock UI Placeholder */}
+          {/* Right Panel: Google Maps Preview Layer */}
           <div className="lg:col-span-7 h-full">
-            <div className="bg-white rounded-3xl p-4 shadow-xl border border-amber-900/15 relative overflow-hidden flex flex-col justify-between h-full">              <div className="flex justify-between items-center mb-4 px-2">
-              <div className="flex items-center gap-2">
-                <span className="w-3 h-3 rounded-full bg-emerald-500 animate-pulse"></span>
-                <span className="text-xs font-bold text-[#1B3B2B]">Google Maps Preview Layer</span>
+            <div className="bg-white rounded-3xl p-4 shadow-xl border border-amber-900/15 relative overflow-hidden flex flex-col justify-between h-full">
+              <div className="flex justify-between items-center mb-4 px-2">
+                <div className="flex items-center gap-2">
+                  <span className="w-3 h-3 rounded-full bg-emerald-500 animate-pulse"></span>
+                  <span className="text-xs font-bold text-[#1B3B2B]">Google Maps Preview Layer</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] bg-gray-100 text-gray-700 font-semibold px-2.5 py-1 rounded-lg border border-gray-200 flex items-center gap-1">
+                    <Layers className="w-3 h-3 text-[#C29B38]" /> Satellite / Terrain
+                  </span>
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <span className="text-[11px] bg-gray-100 text-gray-700 font-semibold px-2.5 py-1 rounded-lg border border-gray-200 flex items-center gap-1">
-                  <Layers className="w-3 h-3 text-[#C29B38]" /> Satellite / Terrain
-                </span>
-              </div>
-            </div>
 
               <div className="w-full flex-1 min-h-[480px] rounded-2xl overflow-hidden border border-amber-900/10 shadow-inner relative">
                 <InteractiveMap
@@ -587,14 +439,6 @@ export default function Home() {
                   waypoints={waypoints}
                   transportMode={transportMode}
                 />
-
-                <div className="z-10 bg-white/80 backdrop-blur-md p-6 rounded-3xl shadow-xl border border-white/40 text-center max-w-sm space-y-2">
-                  <Navigation className="w-8 h-8 text-[#C29B38] mx-auto" />
-                  <h4 className="font-serif font-bold text-base text-[#1B3B2B]">Interactive Map Ready</h4>
-                  <p className="text-xs text-gray-600 leading-relaxed font-medium">
-                    This viewport updates live with your selected journey parameters, waypoints, and optimized route calculations.
-                  </p>
-                </div>
               </div>
 
               <div className="grid grid-cols-3 gap-4 mt-4 px-2">
@@ -611,6 +455,7 @@ export default function Home() {
                   <span className="text-xs sm:text-sm font-serif font-bold text-[#1B3B2B]">{waypoints.length + 2} Stops</span>
                 </div>
               </div>
+
               {/* Weather & Seasonal Route Insights Placeholder */}
               <div className="mt-4 p-4 rounded-2xl bg-[#1B3B2B]/5 border border-[#1B3B2B]/10 space-y-2">
                 <div className="flex items-center justify-between">
@@ -632,11 +477,144 @@ export default function Home() {
 
       </div>
 
+      {/* Journey Summary & Cost Estimation Result Section (Static with Blur Overlay) */}
+      <div className="max-w-7xl mx-auto px-6 mt-12 relative">
+        <div className={`bg-white rounded-3xl p-8 shadow-xl border border-amber-900/15 space-y-8 transition-all duration-500 relative overflow-hidden ${!itinerary ? 'blur-md select-none pointer-events-none opacity-90' : 'blur-none opacity-100'
+          }`}>
+
+          {/* Header + Slide Deck Button */}
+          <div className="flex flex-col md:flex-row md:items-center justify-between border-b border-gray-100 pb-6 gap-4">
+            <div>
+              <span className="text-xs font-bold uppercase tracking-widest text-[#C29B38] flex items-center gap-1.5 mb-1">
+                <Sparkles className="w-3.5 h-3.5" /> AI Generated Blueprint
+              </span>
+              <h3 className="text-2xl sm:text-3xl font-serif font-bold text-[#1B3B2B]">
+                {itinerary?.title || `${durationDays} ${travelType} Experience`}
+              </h3>
+            </div>
+            {itinerary && (
+              <button
+                onClick={() => setShowSlideModal(true)}
+                className="px-5 py-3 rounded-2xl bg-[#1B3B2B] text-white font-bold text-xs uppercase tracking-wider hover:bg-[#132a1e] transition shadow-md flex items-center justify-center gap-2 shrink-0"
+              >
+                <Sparkles className="w-4 h-4 text-[#C29B38]" /> Open Interactive Slide Deck
+              </button>
+            )}
+          </div>
+
+          {/* Two-Column Layout: Left = Description & Highlights, Right = Cost Breakdown */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+
+            {/* Left Column: Trip Overview & Key Highlights */}
+            <div className="lg:col-span-7 space-y-6">
+              <div>
+                <h4 className="text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">
+                  Trip Overview & Insights
+                </h4>
+                <p className="text-sm text-gray-700 leading-relaxed font-medium">
+                  {itinerary?.summary || `A tailored ${durationDays.toLowerCase()} itinerary starting from ${startPoint} and heading towards ${destination}, designed specifically for a ${groupCategory.toLowerCase()} under a ${budgetLevel.toLowerCase()} preference.`}
+                </p>
+              </div>
+
+              {/* Quick Highlights Summary Grid */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="bg-[#FDFBF7] p-3.5 rounded-2xl border border-amber-900/10 text-center">
+                  <span className="text-[10px] font-bold text-gray-400 uppercase block">Travel Style</span>
+                  <span className="text-xs font-semibold text-[#1B3B2B]">{travelType}</span>
+                </div>
+                <div className="bg-[#FDFBF7] p-3.5 rounded-2xl border border-amber-900/10 text-center">
+                  <span className="text-[10px] font-bold text-gray-400 uppercase block">Group Type</span>
+                  <span className="text-xs font-semibold text-[#1B3B2B]">{groupCategory}</span>
+                </div>
+                <div className="bg-[#FDFBF7] p-3.5 rounded-2xl border border-amber-900/10 text-center">
+                  <span className="text-[10px] font-bold text-gray-400 uppercase block">Budget Level</span>
+                  <span className="text-xs font-semibold text-[#1B3B2B]">{budgetLevel}</span>
+                </div>
+                <div className="bg-[#FDFBF7] p-3.5 rounded-2xl border border-amber-900/10 text-center">
+                  <span className="text-[10px] font-bold text-gray-400 uppercase block">Transport</span>
+                  <span className="text-xs font-semibold text-[#1B3B2B] capitalize">{transportMode}</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Right Column: Dynamic Cost Estimation Card */}
+            <div className="lg:col-span-5 bg-[#FDFBF7] rounded-3xl p-6 border border-amber-900/15 space-y-6 flex flex-col justify-between">
+              <div className="space-y-4">
+                <div className="flex items-center justify-between border-b border-amber-900/10 pb-3">
+                  <h4 className="font-serif font-bold text-base text-[#1B3B2B] flex items-center gap-2">
+                    <Calculator className="w-4 h-4 text-[#C29B38]" /> Estimated Trip Budget
+                  </h4>
+                  <div className="flex items-center gap-1 text-[11px] font-semibold text-gray-600">
+                    <span>Currency:</span>
+                    <select
+                      value={baseCurrency}
+                      onChange={(e) => setBaseCurrency(e.target.value)}
+                      className="bg-white border border-gray-300 rounded-lg px-2 py-0.5 text-xs font-bold text-[#1B3B2B] focus:outline-none"
+                    >
+                      <option value="USD">USD ($)</option>
+                      <option value="EUR">EUR (€)</option>
+                      <option value="GBP">GBP (£)</option>
+                      <option value="LKR">LKR (Rs)</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Itemized Cost Breakdown */}
+                <div className="space-y-2.5 text-xs">
+                  {items.map((item) => (
+                    <div key={item.id} className="flex justify-between items-center py-1.5 border-b border-gray-200/60">
+                      <span className="text-gray-700 font-medium">{item.name}</span>
+                      <span className="font-bold text-[#1B3B2B]">
+                        {baseCurrency === 'USD' ? '$' : baseCurrency === 'EUR' ? '€' : baseCurrency === 'GBP' ? '£' : 'Rs.'}
+                        {(item.cost * item.days).toLocaleString()}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Total Cost Display */}
+              <div className="pt-4 border-t border-amber-900/15 space-y-2">
+                <div className="flex justify-between items-baseline">
+                  <span className="text-xs font-bold uppercase tracking-wider text-gray-500">Total Est. Cost</span>
+                  <div className="text-right">
+                    <span className="text-2xl font-serif font-bold text-[#1B3B2B]">
+                      {baseCurrency === 'USD' ? '$' : baseCurrency === 'EUR' ? '€' : baseCurrency === 'GBP' ? '£' : 'Rs.'}
+                      {totalInBase.toLocaleString()}
+                    </span>
+                    {baseCurrency !== 'LKR' && (
+                      <span className="text-[11px] text-gray-500 font-medium block">
+                        ≈ LKR {totalInLKR.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <p className="text-[10px] text-gray-400 font-medium text-center pt-2">
+                  *Estimates cover accommodation, transport, dining, and entry activities for the selected parameters.
+                </p>
+              </div>
+
+            </div>
+
+          </div>
+        </div>
+
+        {/* Lock Overlay Banner when no itinerary is generated yet */}
+        {!itinerary && (
+          <div className="absolute inset-0 flex items-center justify-center z-10">
+            <div className="bg-[#1B3B2B]/90 text-white backdrop-blur-md px-6 py-3.5 rounded-2xl shadow-2xl border border-amber-900/20 flex items-center gap-2.5 animate-pulse">
+              <Sparkles className="w-4 h-4 text-[#C29B38]" />
+              <span className="text-xs font-bold uppercase tracking-wider">
+                Click "Generate AI Itinerary" above to unlock details
+              </span>
+            </div>
+          </div>
+        )}
+      </div>
+
       {/* Footer / End of Home Page Section */}
       <footer className="mt-20 border-t border-gray-200/60 bg-white/40 backdrop-blur-md pt-16 pb-12 px-6">
         <div className="max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-4 gap-10 mb-12">
-
-          {/* Brand Info */}
           <div className="md:col-span-2 space-y-4">
             <h2 className="text-xl font-serif font-bold text-[#1F1714]">
               CeylonWise <span className="text-[#C29B38]">| EXPLORE SRI LANKA</span>
@@ -645,8 +623,6 @@ export default function Home() {
               Your intelligent travel companion for discovering the wonders of Sri Lanka. Plan routes, save custom itineraries, and travel like a local.
             </p>
           </div>
-
-          {/* Quick Links */}
           <div>
             <h3 className="text-xs font-bold uppercase tracking-wider text-[#1B3B2B] mb-4">
               Explore
@@ -658,8 +634,6 @@ export default function Home() {
               <li><a href="/about" className="hover:text-[#C29B38] transition">About Us</a></li>
             </ul>
           </div>
-
-          {/* Account / Legal */}
           <div>
             <h3 className="text-xs font-bold uppercase tracking-wider text-[#1B3B2B] mb-4">
               Account
@@ -670,10 +644,7 @@ export default function Home() {
               <li><a href="#privacy" className="hover:text-[#C29B38] transition">Privacy Policy</a></li>
             </ul>
           </div>
-
         </div>
-
-        {/* Bottom Copyright Bar */}
         <div className="max-w-7xl mx-auto pt-8 border-t border-gray-200/40 flex flex-col sm:flex-row items-center justify-between text-xs text-gray-500">
           <p>© 2026 CeylonWise. All rights reserved.</p>
           <p className="mt-2 sm:mt-0">Designed for smart travelers across Sri Lanka 🇱🇰</p>
