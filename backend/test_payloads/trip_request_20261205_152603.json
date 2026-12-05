@@ -1,0 +1,17 @@
+{
+  "journeyVibeAndFeedback": {
+    "prompt": "test",
+    "travelStyle": "Adventure & Hiking",
+    "groupCategory": "Family",
+    "numberOfPeople": 4,
+    "budgetTier": "Moderate",
+    "duration": "1 Days"
+  },
+  "routeAndWaypointControl": {
+    "transportMode": "car",
+    "startingPoint": "",
+    "finalDestination": "",
+    "waypoints": []
+  },
+  "timestamp": "2026-12-05T09:56:03.355Z"
+}
