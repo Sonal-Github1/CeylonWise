@@ -10,7 +10,7 @@ export default function Home() {
   const [loading, setLoading] = useState(false);
   const [itinerary, setItinerary] = useState<any>(null);
   const [showSlideModal, setShowSlideModal] = useState(false);
-  
+
 
   // New interactive questionnaire & parameter states
   const [userFeedback, setUserFeedback] = useState('');
@@ -29,8 +29,7 @@ export default function Home() {
   ];
 
   const groupCategories = ['Couple', 'Family', 'Solo Traveller', 'Friends Group'];
-  const budgetLevels = ['Budget-Friendly (1)', 'Moderate (2-3)', 'Luxury (4-5)'];
-  const durationOptions = ['3 Days', '5 Days', '7 Days', '10 Days', '14 Days'];
+  const budgetLevels = ['Budget-Friendly', 'Moderate', 'Luxury'];
 
   const [metrics, setMetrics] = useState({
     totalDistanceKm: 214,
@@ -310,13 +309,13 @@ export default function Home() {
 
                 <div className="space-y-1.5">
                   <label className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Duration</label>
-                  <select
+                  <input
+                    type="text"
                     value={durationDays}
                     onChange={(e) => setDurationDays(e.target.value)}
+                    placeholder="e.g., 5 Days"
                     className="w-full bg-gray-50 border border-gray-200 rounded-xl p-2.5 text-xs font-semibold text-gray-800 focus:outline-none focus:border-[#C29B38]"
-                  >
-                    {durationOptions.map((d) => <option key={d} value={d}>{d}</option>)}
-                  </select>
+                  />
                 </div>
                 {/* Conditional Number of People Input (Appears only for Family or Friends Group) */}
                 {(groupCategory === 'Family' || groupCategory === 'Friends Group') && (
