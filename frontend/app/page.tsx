@@ -6,6 +6,46 @@ import { MapPin, Navigation, Route, Car, Train, Bus, Bike, Plus, Sparkles, Layer
 import InteractiveMap from './components/InteractiveMap';
 import ItinerarySlideDeck from './components/ItinerarySlideDeck';
 
+const buildUserInputsPayload = () => {
+    return {
+      journeyVibeAndFeedback: {
+        prompt: userFeedback,
+        travelStyle: travelType,
+        groupCategory: groupCategory,
+        numberOfPeople:
+          groupCategory === 'Family' || groupCategory === 'Friends Group'
+            ? Number(numberOfPeople) || 1
+            : groupCategory === 'Couple'
+            ? 2
+            : 1,
+        budgetTier: budgetLevel,
+        duration: durationDays,
+      },
+      routeAndWaypointControl: {
+        transportMode: transportMode,
+        startingPoint: startPoint,
+        finalDestination: destination,
+        waypoints: waypoints,
+      },
+      timestamp: new Date().toISOString(),
+    };
+  };
+
+  const handleDownloadJson = () => {
+    const payload = buildUserInputsPayload();
+    const jsonString = JSON.stringify(payload, null, 2); // Pretty-printed JSON
+    const blob = new Blob([jsonString], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `ceylonwise-trip-inputs-${Date.now()}.json`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
 export default function Home() {
   const [loading, setLoading] = useState(false);
   const [itinerary, setItinerary] = useState<any>(null);
@@ -65,17 +105,15 @@ export default function Home() {
   const handleGenerate = async () => {
     if (!userFeedback.trim()) return;
     setLoading(true);
+    
+    const payload = buildUserInputsPayload();
+    console.log("Generated JSON Payload:", JSON.stringify(payload, null, 2));
+
     try {
       const response = await fetch('http://localhost:8000/api/recommend', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          prompt: userFeedback,
-          groupType: groupCategory,
-          budgetLevel: budgetLevel,
-          travelType,
-          durationDays,
-        }),
+        body: JSON.stringify(payload),
       });
       const data = await response.json();
       const resultObj = data.optimizedItinerary || data;
