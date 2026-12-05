@@ -1,69 +1,150 @@
+
 import os
 import json
-from google import genai
-from google.genai import types
+from pathlib import Path
+from dotenv import load_dotenv
+from groq import Groq
+
+# Load environment variables from backend/.env
+BASE_DIR = Path(__file__).resolve().parents[1]
+load_dotenv(BASE_DIR / ".env")
+
 
 def generate_ai_itinerary(req):
-    api_key = os.getenv("GEMINI_API_KEY")
-    
-    # Fallback mock structure if GEMINI_API_KEY is not set yet
-    if not api_key:
-        return {
-            "title": f"Custom {req.durationDays or '5 Days'} Sri Lankan Journey",
-            "summary": f"Tailored itinerary based on your input: '{req.prompt}'. Optimized with K-Means geographic clustering and monsoon-aware routing across Sri Lanka.",
-            "days": [
-                {
-                    "day": 1,
-                    "title": "Arrival & Cultural Gateway",
-                    "activities": ["Airport greeting and private transfer to hotel", "Evening walk around local heritage landmarks", "Welcome dinner featuring authentic rice and curry"]
-                },
-                {
-                    "day": 2,
-                    "title": "Scenic Highlands & Tea Country",
-                    "activities": ["Scenic transit through winding mountain passes", "Guided tour of a historic tea factory & plantation", "Sunset view check-in at scenic viewpoint"]
-                },
-                {
-                    "day": 3,
-                    "title": "Nature & Wildlife Immersion",
-                    "activities": ["Morning exploration of nature trails", "Local artisan workshop visit", "Relaxing evening at lodge"]
-                }
-            ]
-        }
 
-    client = genai.Client(api_key=api_key)
-    
-    system_instruction = (
-        "You are the CeylonWise AI Travel Planner for Sri Lanka. "
-        "Output valid JSON matching this exact structure: "
-        '{"title": string, "summary": string, "days": [{"day": number, "title": string, "activities": [string]}]}'
-    )
-    
+    # Get Groq API Key
+    api_key = os.getenv("GROQ_API_KEY")
+
+    if not api_key:
+        raise ValueError(
+            "GROQ_API_KEY is missing. Please check backend/.env"
+        )
+
+    # Initialize Groq Client
+    client = Groq(api_key=api_key)
+
+    # System Instructions
+    system_instruction = """
+    You are CeylonWise, an AI Travel Planner specialized in Sri Lanka.
+
+    Your task is to create personalized travel itineraries
+    based on the user's preferences.
+
+    Follow these rules:
+
+    1. Recommend real tourist destinations in Sri Lanka.
+    2. Consider the user's travel style.
+    3. Consider the user's budget.
+    4. Consider the group type.
+    5. Follow the requested travel duration.
+    6. Organize activities day by day.
+    7. Include realistic travel plans.
+    8. Avoid repeating the same activities.
+    9. Provide practical and attractive recommendations.
+    10. If destinations are not specified, recommend suitable destinations in Sri Lanka.
+    11. Consider the selected transport mode when planning journeys.
+    12. Avoid unrealistic travel distances within a single day.
+    13. Recommend destinations that match the user's budget and travel style.
+    14. Distribute activities realistically across the requested duration.
+    15. Do not invent tourist attractions, hotels, or transport services.
+
+    Return valid JSON using exactly this structure:
+
+    {
+        "title": "Journey title",
+        "summary": "Journey description",
+        "days": [
+            {
+                "day": 1,
+                "title": "Day title",
+                "activities": [
+                    "Activity 1",
+                    "Activity 2",
+                    "Activity 3"
+                ]
+            }
+        ]
+    }
+
+    Return JSON only. Do not include Markdown formatting.
+    """
+
+     
+    # User Preferences
     prompt = f"""
-    User Prompt / Feedback: {req.prompt}
-    Travel Style: {req.travelType or 'Cultural & Heritage'}
-    Group Category: {req.groupCategory or req.groupType or 'Couple'}
-    Budget Level: {req.budgetLevel or 'Moderate'}
-    Duration: {req.durationDays or '5 Days'}
+    Create a personalized Sri Lankan travel itinerary.
+
+    User Prompt:
+    {req.prompt}
+
+    Travel Style:
+    {req.travelType or 'Cultural & Heritage'}
+
+    Group Type:
+    {req.groupCategory or req.groupType or 'Couple'}
+
+    Budget Level:
+    {req.budgetLevel or 'Moderate'}
+
+    Travel Duration:
+    {req.durationDays or '5 Days'}
+
+    Transport Mode:
+    {req.transportMode or 'Public Transport'}
+
+    Recommend suitable destinations and activities based on
+    the user's preferences.
+
+    If the user has not specified destinations, select the
+    most suitable destinations in Sri Lanka.
+
+    Consider realistic travel distances, transport options,
+    budget suitability, and the requested duration.
+
+    Create a practical day-by-day itinerary.
     """
 
     try:
-        response = client.models.generate_content(
-            model="gemini-2.5-flash",
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                system_instruction=system_instruction,
-                response_mime_type="application/json",
-                temperature=0.3
-            )
+
+        # Generate AI Itinerary using Groq
+        completion = client.chat.completions.create(
+            model="openai/gpt-oss-120b",
+            messages=[
+                {
+                    "role": "system",
+                    "content": system_instruction
+                },
+                {
+                    "role": "user",
+                    "content": prompt
+                }
+            ],
+            temperature=0.3,
+            response_format={"type": "json_object"}
         )
-        return json.loads(response.text)
+
+        # Get AI Response
+        content = completion.choices[0].message.content
+
+        if not content:
+            raise ValueError("Groq returned an empty response.")
+
+        # Convert JSON response into Python dictionary
+        itinerary = json.loads(content)
+
+        # Validate required response fields
+        required_fields = ["title", "summary", "days"]
+
+        for field in required_fields:
+            if field not in itinerary:
+                raise ValueError(
+                    f"Groq response is missing required field: {field}"
+                )
+
+        return itinerary
+
     except Exception as e:
-        return {
-            "title": "Optimized Ceylon Journey",
-            "summary": f"Generated based on your input: {req.prompt}",
-            "days": [
-                {"day": 1, "title": "Exploration Day", "activities": ["Explore recommended hotspots", "Local cuisine tasting"]}
-            ]
-        }
-        print("Returning fallback data:", fallback)
-        return fallback
+
+        print("Groq API Error:", str(e))
+
+        raise
