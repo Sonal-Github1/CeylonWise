@@ -15,7 +15,7 @@ export default function Home() {
   const [travelType, setTravelType] = useState('Cultural & Heritage');
   const [groupCategory, setGroupCategory] = useState('Couple');
   const [budgetLevel, setBudgetLevel] = useState('Moderate');
-  const [durationDays, setDurationDays] = useState('5 Days');
+  const [durationDays, setDurationDays] = useState('1 Days');
   const [numberOfPeople, setNumberOfPeople] = useState('4');
 
   const travelStyles = [
@@ -60,10 +60,10 @@ export default function Home() {
     }
   };
 
-  const [startPoint, setStartPoint] = useState('Bandaranaike International Airport, Negombo');
-  const [destination, setDestination] = useState('Ella, Uva Province');
+  const [startPoint, setStartPoint] = useState('');
+  const [destination, setDestination] = useState('');
   const [transportMode, setTransportMode] = useState<'car' | 'train' | 'bus' | 'bike'>('car');
-  const [waypoints, setWaypoints] = useState<string[]>(['Kandy', 'Nuwara Eliya']);
+  const [waypoints, setWaypoints] = useState<string[]>([]);
   const [newWaypoint, setNewWaypoint] = useState('');
 
   const buildUserInputsPayload = () => {
@@ -105,16 +105,27 @@ export default function Home() {
 
   const [baseCurrency, setBaseCurrency] = useState('USD');
   const exchangeRate = 305;
+  const handleGenerateItinerary = async () => {
+    try {
+      const response = await fetch('http://localhost:8000/api/generate-itinerary', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ startPoint, destination, waypoints })
+      });
 
-  const [items] = useState([
-    { id: 1, name: 'Accommodation & Stay', cost: 60, days: 5 },
-    { id: 2, name: 'Transport & Fuel / Passes', cost: 25, days: 5 },
-    { id: 3, name: 'Food & Local Dining', cost: 30, days: 5 },
-    { id: 4, name: 'Activities & Park Entry Fees', cost: 50, days: 2 },
-  ]);
+      const data = await response.json();
 
-  const totalInBase = items.reduce((acc, curr) => acc + (curr.cost * curr.days), 0);
-  const totalInLKR = totalInBase * exchangeRate;
+      // The backend JSON sends the itemized cost breakdown here:
+      // e.g., data.cost_items = [ { id: 1, name: 'Accommodation & Stay', cost: 45, days: 5 }, ... ]
+      setItems(data.cost_items || []);
+
+    } catch (error) {
+      console.error("Failed to fetch cost items:", error);
+    }
+  };
+  const [items, setItems] = useState<any[]>([]);
+  const [totalInBase, setTotalInBase] = useState<number>(0);
+  const [totalInLKR, setTotalInLKR] = useState<number>(0);
 
   return (
     <main className="min-h-screen bg-[#FDFBF7] text-[#2A211C] relative overflow-hidden">
@@ -373,7 +384,7 @@ export default function Home() {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-xs font-bold uppercase tracking-wider text-gray-500">Final Destination</label>
+                  <label className="text-xs font-bold uppercase tracking-wider text-gray-500">Final Destination (OPTIONAL)</label>
                   <div className="flex items-center bg-[#FBF9F5] rounded-2xl px-3 py-2.5 border border-amber-900/10">
                     <MapPin className="w-4 h-4 text-[#C29B38] mr-2 shrink-0" />
                     <input
@@ -388,7 +399,7 @@ export default function Home() {
 
               {/* Waypoints List */}
               <div className="space-y-2">
-                <label className="text-xs font-bold uppercase tracking-wider text-gray-500">Stopovers & Waypoints</label>
+                <label className="text-xs font-bold uppercase tracking-wider text-gray-500">Stopovers & Waypoints (OPTIONAL)</label>
                 <div className="space-y-2 max-h-32 overflow-y-auto pr-1">
                   {waypoints.map((wp, index) => (
                     <div key={index} className="flex items-center justify-between bg-gray-50 px-3 py-1.5 rounded-xl border border-gray-200 text-xs font-medium text-gray-700">
