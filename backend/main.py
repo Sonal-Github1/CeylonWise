@@ -1,21 +1,21 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from routers import recommendations, routes
+from routers.trip_router import router as trip_router
 
-app = FastAPI(title="CeylonWise FastAPI Backend", version="1.0.0")
+app = FastAPI(title="CeylonWise Backend")
 
-# Enable CORS for Next.js frontend running on port 3000
+# Enable CORS for Next.js frontend
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+    allow_origins=["*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-app.include_router(recommendations.router)
-app.include_router(routes.router)
+# Include the modular router
+app.include_router(trip_router)
 
-@app.get("/")
-def read_root():
-    return {"message": "CeylonWise Backend is active and running!"}
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)

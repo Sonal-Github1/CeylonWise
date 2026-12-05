@@ -1,55 +1,13 @@
 "use client";
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import Navbar from './components/Navbar';
 import { MapPin, Navigation, Route, Car, Train, Bus, Bike, Plus, Sparkles, Layers, Calculator } from 'lucide-react';
 import InteractiveMap from './components/InteractiveMap';
-import ItinerarySlideDeck from './components/ItinerarySlideDeck';
-
-const buildUserInputsPayload = () => {
-  return {
-    journeyVibeAndFeedback: {
-      prompt: userFeedback,
-      travelStyle: travelType,
-      groupCategory: groupCategory,
-      numberOfPeople:
-        groupCategory === 'Family' || groupCategory === 'Friends Group'
-          ? Number(numberOfPeople) || 1
-          : groupCategory === 'Couple'
-            ? 2
-            : 1,
-      budgetTier: budgetLevel,
-      duration: durationDays,
-    },
-    routeAndWaypointControl: {
-      transportMode: transportMode,
-      startingPoint: startPoint,
-      finalDestination: destination,
-      waypoints: waypoints,
-    },
-    timestamp: new Date().toISOString(),
-  };
-};
-
-const handleDownloadJson = () => {
-  const payload = buildUserInputsPayload();
-  const jsonString = JSON.stringify(payload, null, 2); // Pretty-printed JSON
-  const blob = new Blob([jsonString], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `ceylonwise-trip-inputs-${Date.now()}.json`;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
-};
 
 export default function Home() {
   const [loading, setLoading] = useState(false);
   const [itinerary, setItinerary] = useState<any>(null);
-  const [showSlideModal, setShowSlideModal] = useState(false);
 
 
   // New interactive questionnaire & parameter states
@@ -71,35 +29,9 @@ export default function Home() {
   const groupCategories = ['Couple', 'Family', 'Solo Traveller', 'Friends Group'];
   const budgetLevels = ['Budget-Friendly', 'Moderate', 'Luxury'];
 
-  const [metrics, setMetrics] = useState({
+  const metrics = {
     totalDistanceKm: 214,
-    estimatedDurationHours: 5.6,
-    totalStops: 3
-  });
-  const [optimizing, setOptimizing] = useState(false);
-
-  const handleOptimizeRoute = async () => {
-    setOptimizing(true);
-    try {
-      const response = await fetch('http://localhost:8000/api/route/optimize', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          startPoint,
-          destination,
-          transportMode,
-          waypoints
-        }),
-      });
-      const data = await response.json();
-      if (data.success && data.metrics) {
-        setMetrics(data.metrics);
-      }
-    } catch (error) {
-      console.error('Failed to optimize route:', error);
-    } finally {
-      setOptimizing(false);
-    }
+    estimatedDurationHours: 5.6
   };
 
   const handleGenerate = async () => {
@@ -134,6 +66,31 @@ export default function Home() {
   const [waypoints, setWaypoints] = useState<string[]>(['Kandy', 'Nuwara Eliya']);
   const [newWaypoint, setNewWaypoint] = useState('');
 
+  const buildUserInputsPayload = () => {
+    return {
+      journeyVibeAndFeedback: {
+        prompt: userFeedback,
+        travelStyle: travelType,
+        groupCategory: groupCategory,
+        numberOfPeople:
+          groupCategory === 'Family' || groupCategory === 'Friends Group'
+            ? Number(numberOfPeople) || 1
+            : groupCategory === 'Couple'
+              ? 2
+              : 1,
+        budgetTier: budgetLevel,
+        duration: durationDays,
+      },
+      routeAndWaypointControl: {
+        transportMode: transportMode,
+        startingPoint: startPoint,
+        finalDestination: destination,
+        waypoints: waypoints,
+      },
+      timestamp: new Date().toISOString(),
+    };
+  };
+
   const handleAddWaypoint = (e: React.FormEvent) => {
     e.preventDefault();
     if (newWaypoint.trim()) {
@@ -147,7 +104,7 @@ export default function Home() {
   };
 
   const [baseCurrency, setBaseCurrency] = useState('USD');
-  const [exchangeRate, setExchangeRate] = useState<number>(305);
+  const exchangeRate = 305;
 
   const [items] = useState([
     { id: 1, name: 'Accommodation & Stay', cost: 60, days: 5 },
@@ -461,11 +418,11 @@ export default function Home() {
               {/* Action Button */}
               <button
                 onClick={handleGenerate}
-                disabled={loading || optimizing}
+                disabled={loading}
                 className="w-full py-4 rounded-2xl bg-gradient-to-r from-[#C29B38] to-[#D4AF37] text-[#1B3B2B] font-bold text-xs tracking-wider uppercase hover:opacity-95 transition shadow-lg flex items-center justify-center gap-2 disabled:opacity-50"
               >
-                {loading || optimizing ? <span className="w-4 h-4 border-2 border-[#1B3B2B] border-t-transparent rounded-full animate-spin"></span> : <Sparkles className="w-4 h-4" />}
-                {loading || optimizing ? 'Synthesizing Blueprint...' : 'Generate AI Itinerary & Optimized Map'}
+                {loading ? <span className="w-4 h-4 border-2 border-[#1B3B2B] border-t-transparent rounded-full animate-spin"></span> : <Sparkles className="w-4 h-4" />}
+                {loading ? 'Synthesizing Blueprint...' : 'Generate AI Itinerary & Map'}
               </button>
             </div>
 
@@ -546,14 +503,6 @@ export default function Home() {
                 {itinerary?.title || `${durationDays} ${travelType} Experience`}
               </h3>
             </div>
-            {itinerary && (
-              <button
-                onClick={() => setShowSlideModal(true)}
-                className="px-5 py-3 rounded-2xl bg-[#1B3B2B] text-white font-bold text-xs uppercase tracking-wider hover:bg-[#132a1e] transition shadow-md flex items-center justify-center gap-2 shrink-0"
-              >
-                <Sparkles className="w-4 h-4 text-[#C29B38]" /> Open Interactive Slide Deck
-              </button>
-            )}
           </div>
 
           {/* Two-Column Layout: Left = Description & Highlights, Right = Cost Breakdown */}
