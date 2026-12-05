@@ -10,13 +10,15 @@ export default function Home() {
   const [loading, setLoading] = useState(false);
   const [itinerary, setItinerary] = useState<any>(null);
   const [showSlideModal, setShowSlideModal] = useState(false);
+  
 
   // New interactive questionnaire & parameter states
   const [userFeedback, setUserFeedback] = useState('');
   const [travelType, setTravelType] = useState('Cultural & Heritage');
   const [groupCategory, setGroupCategory] = useState('Couple');
-  const [budgetLevel, setBudgetLevel] = useState('Moderate (2-3)');
+  const [budgetLevel, setBudgetLevel] = useState('Moderate');
   const [durationDays, setDurationDays] = useState('5 Days');
+  const [numberOfPeople, setNumberOfPeople] = useState('4');
 
   const travelStyles = [
     'Cultural & Heritage',
@@ -316,6 +318,21 @@ export default function Home() {
                     {durationOptions.map((d) => <option key={d} value={d}>{d}</option>)}
                   </select>
                 </div>
+                {/* Conditional Number of People Input (Appears only for Family or Friends Group) */}
+                {(groupCategory === 'Family' || groupCategory === 'Friends Group') && (
+                  <div className="space-y-1.5 fade-in-down">
+                    <label className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Number of People</label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="50"
+                      value={numberOfPeople}
+                      onChange={(e) => setNumberOfPeople(e.target.value)}
+                      placeholder="e.g., 4"
+                      className="w-full bg-gray-50 border border-gray-200 rounded-xl p-2.5 text-xs font-semibold text-gray-800 focus:outline-none focus:border-[#C29B38]"
+                    />
+                  </div>
+                )}
               </div>
             </div>
 
