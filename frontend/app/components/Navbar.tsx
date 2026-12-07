@@ -2,8 +2,8 @@
 
 import Link from 'next/link';
 import Image from 'next/image';
-import { usePathname } from 'next/navigation';
-import { Search, User, Menu, X } from 'lucide-react';
+import { usePathname, useRouter } from 'next/navigation';
+import { User, Menu, X } from 'lucide-react';
 import { useState } from 'react';
 
 interface NavbarProps {
@@ -11,8 +11,20 @@ interface NavbarProps {
 }
 
 export default function Navbar({ onOpenSearch }: NavbarProps) {
-  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const router = useRouter();
   const pathname = usePathname();
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+
+  // Handle profile icon click behavior
+  const handleProfileClick = () => {
+    const isLoggedIn = localStorage.getItem('ceylonwise_logged_in');
+
+    if (!isLoggedIn) {
+      router.push('/auth'); // Redirects to sign in / up page if not logged in
+    } else {
+      router.push('/profile'); // Opens profile if logged in
+    }
+  };
 
   return (
     <>
@@ -75,13 +87,13 @@ export default function Navbar({ onOpenSearch }: NavbarProps) {
           {/* Right-Side Actions (Search, Profile, Auth & Mobile Menu Button) */}
           <div className="flex items-center space-x-3">
             {/* User Profile Icon */}
-            <Link
-              href="/user"
+            <button
+              onClick={handleProfileClick}
               aria-label="User Profile"
               className="p-3 rounded-full bg-white/40 border border-white/40 hover:bg-amber-100 hover:text-[#C29B38] transition shadow-sm hidden sm:flex items-center justify-center"
             >
               <User className="w-4 h-4 text-[#1F1714]" />
-            </Link>
+            </button>
 
             {/* Sign In / Sign Up Buttons */}
             <div className="flex items-center space-x-2 pl-3 border-l border-gray-300/60 shrink-0">
@@ -116,8 +128,8 @@ export default function Navbar({ onOpenSearch }: NavbarProps) {
           <Link href="/about" onClick={() => setIsMenuOpen(false)} className="text-base font-semibold text-[#1F1714] hover:text-[#C29B38]">About</Link>
 
           <div className="pt-6 border-t border-gray-200 flex items-center justify-between">
-            <Link href="/signin" onClick={() => setIsMenuOpen(false)} className="text-sm font-bold text-[#1B3B2B] hover:text-[#C29B38]">Sign In</Link>
-            <Link href="/signup" onClick={() => setIsMenuOpen(false)} className="text-sm font-bold bg-[#1B3B2B] text-white px-5 py-2.5 rounded-xl shadow-sm">Sign Up</Link>
+            <Link href="/auth" onClick={() => setIsMenuOpen(false)} className="text-sm font-bold text-[#1B3B2B] hover:text-[#C29B38]">Sign In</Link>
+            <Link href="/auth" onClick={() => setIsMenuOpen(false)} className="text-sm font-bold bg-[#1B3B2B] text-white px-5 py-2.5 rounded-xl shadow-sm">Sign Up</Link>
           </div>
         </div>
       )}
