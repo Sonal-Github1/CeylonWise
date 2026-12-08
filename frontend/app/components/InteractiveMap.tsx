@@ -1,125 +1,661 @@
-// frontend/app/components/InteractiveMap.tsx
+
 "use client";
 
-import React, { useState, useCallback } from 'react';
-import { GoogleMap, useJsApiLoader, DirectionsRenderer, MarkerF } from '@react-google-maps/api';
+import React, { useEffect, useRef, useState } from "react";
 
-const mapContainerStyle = {
-  width: '100%',
-  height: '100%',
-  borderRadius: '1rem',
+type WaypointValue =
+  | string
+  | {
+      name?: string;
+      title?: string;
+      location?: string;
+    };
+
+type RecommendedLocation = {
+  name: string;
+  description?: string;
+  category?: string;
+  highlights?: WaypointValue[];
+  waypoints?: WaypointValue[];
+  attractions?: WaypointValue[];
+  stops?: WaypointValue[];
+  day?: number;
+  image?: string;
 };
 
-// Default center: Sri Lanka (Kandy area)
-const defaultCenter = {
-  lat: 7.2906,
-  lng: 80.6337,
+type MapPoint = {
+  name: string;
+  lat: number;
+  lon: number;
+  type: "destination" | "waypoint" | "starting";
+};
+
+type RouteMetrics = {
+  totalDistanceKm: number;
+  estimatedDurationMinutes: number;
+  waypointCount: number;
+  message?: string;
 };
 
 interface InteractiveMapProps {
   startPoint: string;
   destination: string;
   waypoints: string[];
-  transportMode: 'car' | 'train' | 'bus' | 'bike';
+  transportMode: "car" | "train" | "bus" | "bike";
+  recommendedLocations?: RecommendedLocation[];
+  selectedLocation?: RecommendedLocation | null;
+  previousLocation?: RecommendedLocation | null;
+  onRouteMetrics?: (metrics: RouteMetrics) => void;
+}
+
+declare global {
+  interface Window {
+    L?: any;
+  }
+}
+
+const LEAFLET_CSS =
+  "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
+
+const LEAFLET_JS =
+  "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
+
+const SRI_LANKA_CENTER: [number, number] = [7.8731, 80.7718];
+
+function escapeHtml(value: string) {
+  return value.replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#039;",
+  }[char] as string));
+}
+
+function normalizePlaceName(value: string) {
+  return value
+    .toLowerCase()
+    .replace(/,/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function loadLeaflet(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (window.L) {
+      resolve();
+      return;
+    }
+
+    if (!document.querySelector(`link[href="${LEAFLET_CSS}"]`)) {
+      const link = document.createElement("link");
+      link.rel = "stylesheet";
+      link.href = LEAFLET_CSS;
+      document.head.appendChild(link);
+    }
+
+    const existingScript = document.querySelector(
+      `script[src="${LEAFLET_JS}"]`
+    ) as HTMLScriptElement | null;
+
+    if (existingScript) {
+      if (window.L) {
+        resolve();
+        return;
+      }
+
+      existingScript.addEventListener("load", () => resolve(), {
+        once: true,
+      });
+
+      existingScript.addEventListener(
+        "error",
+        () => reject(new Error("Could not load Leaflet.")),
+        { once: true }
+      );
+
+      return;
+    }
+
+    const script = document.createElement("script");
+    script.src = LEAFLET_JS;
+    script.async = true;
+    script.onload = () => resolve();
+    script.onerror = () =>
+      reject(new Error("Could not load Leaflet."));
+
+    document.body.appendChild(script);
+  });
+}
+
+function getWaypointNames(
+  location: RecommendedLocation | null | undefined
+): string[] {
+  if (!location) return [];
+
+  const values: WaypointValue[] = [
+    ...(Array.isArray(location.waypoints) ? location.waypoints : []),
+    ...(Array.isArray(location.attractions) ? location.attractions : []),
+    ...(Array.isArray(location.stops) ? location.stops : []),
+    ...(Array.isArray(location.highlights) ? location.highlights : []),
+  ];
+
+  const names = values
+    .map((item) => {
+      if (typeof item === "string") {
+        return item.trim();
+      }
+
+      if (item && typeof item === "object") {
+        return (
+          item.name ||
+          item.title ||
+          item.location ||
+          ""
+        ).trim();
+      }
+
+      return "";
+    })
+    .filter(Boolean);
+
+  return [...new Set(names)];
+}
+
+async function geocodePlace(
+  place: string
+): Promise<{ lat: number; lon: number } | null> {
+  try {
+    const response = await fetch(
+      `http://localhost:8000/api/geocode?place=${encodeURIComponent(
+        `${place}, Sri Lanka`
+      )}`
+    );
+
+    if (!response.ok) return null;
+
+    const result = await response.json();
+
+    const lat = Number(result.lat);
+    const lon = Number(result.lon);
+
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+      return null;
+    }
+
+    return { lat, lon };
+  } catch {
+    return null;
+  }
 }
 
 export default function InteractiveMap({
   startPoint,
-  destination,
-  waypoints,
   transportMode,
+  recommendedLocations = [],
+  selectedLocation = null,
+  previousLocation = null,
+  onRouteMetrics,
 }: InteractiveMapProps) {
-  const { isLoaded, loadError } = useJsApiLoader({
-    googleMapsApiKey: process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || '',
-  });
+  const mapElement = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<any>(null);
+  const layerRef = useRef<any>(null);
 
-  const [directionsResponse, setDirectionsResponse] = useState<google.maps.DirectionsResult | null>(null);
+  const [mapReady, setMapReady] = useState(false);
+  const [status, setStatus] = useState(
+    "Loading free OpenStreetMap…"
+  );
+  const [failedNames, setFailedNames] = useState<string[]>([]);
 
-  // Calculate and render routes when parameters change
-  const calculateRoute = useCallback(() => {
-    if (!startPoint || !destination || !window.google) return;
+  const selectedName = selectedLocation?.name?.trim() || "";
 
-    const directionsService = new window.google.maps.DirectionsService();
+  const selectedIndex = recommendedLocations.findIndex(
+    (location) =>
+      location.name?.trim() === selectedName
+  );
 
-    // Convert string waypoints to Google Maps API format
-    const formattedWaypoints = waypoints.map((wp) => ({
-      location: wp,
-      stopover: true,
-    }));
+  const previousName =
+    previousLocation?.name?.trim() ||
+    (selectedIndex > 0
+      ? recommendedLocations[selectedIndex - 1]?.name?.trim()
+      : "") ||
+    startPoint?.trim() ||
+    "";
 
-    // Map UI mode to TravelMode
-    let mode = window.google.maps.TravelMode.DRIVING;
-    if (transportMode === 'train' || transportMode === 'bus') {
-      mode = window.google.maps.TravelMode.TRANSIT;
-    } else if (transportMode === 'bike') {
-      mode = window.google.maps.TravelMode.BICYCLING;
-    }
+  const waypointNames = getWaypointNames(selectedLocation);
 
-    directionsService.route(
-      {
-        origin: startPoint,
-        destination: destination,
-        waypoints: formattedWaypoints,
-        travelMode: mode,
-        optimizeWaypoints: true,
-      },
-      (result, status) => {
-        if (status === window.google.maps.DirectionsStatus.OK && result) {
-          setDirectionsResponse(result);
+  const waypointSignature = waypointNames.join("|");
+
+  const recommendedSignature = recommendedLocations
+    .map((location) => location.name)
+    .join("|");
+
+  // Initialize Leaflet map.
+  useEffect(() => {
+    let cancelled = false;
+
+    loadLeaflet()
+      .then(() => {
+        if (cancelled || !mapElement.current || mapRef.current) {
+          return;
+        }
+
+        const L = window.L;
+
+        const map = L.map(mapElement.current, {
+          scrollWheelZoom: true,
+        }).setView(SRI_LANKA_CENTER, 7);
+
+        L.tileLayer(
+          "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+          {
+            maxZoom: 19,
+            attribution:
+              '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+          }
+        ).addTo(map);
+
+        mapRef.current = map;
+        layerRef.current = L.layerGroup().addTo(map);
+
+        setMapReady(true);
+        setStatus("Map ready. Select an AI recommended destination.");
+
+        setTimeout(() => {
+          map.invalidateSize();
+        }, 200);
+      })
+      .catch((error) => {
+        setStatus(error.message || "Map could not be loaded.");
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Update map pins.
+  useEffect(() => {
+    if (!mapReady || !mapRef.current) return;
+
+    let cancelled = false;
+
+    const run = async () => {
+      const L = window.L;
+      const map = mapRef.current;
+      const markerLayer = layerRef.current;
+
+      markerLayer?.clearLayers();
+      setFailedNames([]);
+
+      let pinItems: {
+        name: string;
+        type: "destination" | "waypoint" | "starting";
+      }[] = [];
+
+      if (selectedLocation && selectedName) {
+        const selectedWaypoints = getWaypointNames(selectedLocation);
+
+        const isStartingLocation =
+          Boolean(startPoint?.trim()) &&
+          normalizePlaceName(selectedName) ===
+            normalizePlaceName(startPoint.trim());
+
+        // FIX: If the selected first destination is also the
+        // starting location, include the starting location pin.
+        if (isStartingLocation) {
+          pinItems.push({
+            name: startPoint.trim(),
+            type: "starting",
+          });
+        }
+
+        if (selectedWaypoints.length > 0) {
+          selectedWaypoints.forEach((name) => {
+            pinItems.push({
+              name,
+              type: "waypoint",
+            });
+          });
+        } else if (!isStartingLocation) {
+          pinItems.push({
+            name: selectedName,
+            type: "destination",
+          });
+        }
+
+        // Remove duplicate pins.
+        const uniquePins = new Map<string, typeof pinItems[number]>();
+
+        pinItems.forEach((item) => {
+          const key = normalizePlaceName(item.name);
+          if (!uniquePins.has(key)) {
+            uniquePins.set(key, item);
+          }
+        });
+
+        pinItems = Array.from(uniquePins.values());
+
+        setStatus(`Finding places for ${selectedName}…`);
+
+        onRouteMetrics?.({
+          totalDistanceKm: 0,
+          estimatedDurationMinutes: 0,
+          waypointCount: selectedWaypoints.length,
+        });
+      } else {
+        // No destination selected: show all recommendations.
+        pinItems = recommendedLocations
+          .map((location) => location.name?.trim())
+          .filter((name): name is string => Boolean(name))
+          .map((name) => ({
+            name,
+            type: "destination" as const,
+          }));
+
+        const uniquePins = new Map<string, typeof pinItems[number]>();
+
+        pinItems.forEach((item) => {
+          const key = normalizePlaceName(item.name);
+          if (!uniquePins.has(key)) {
+            uniquePins.set(key, item);
+          }
+        });
+
+        pinItems = Array.from(uniquePins.values());
+
+        setStatus("Showing all AI recommended destinations.");
+
+        onRouteMetrics?.({
+          totalDistanceKm: 0,
+          estimatedDurationMinutes: 0,
+          waypointCount: 0,
+        });
+      }
+
+      if (pinItems.length === 0) {
+        setStatus("No recommended destinations are available to show.");
+        map.setView(SRI_LANKA_CENTER, 7);
+        return;
+      }
+
+      const points: MapPoint[] = [];
+      const failures: string[] = [];
+
+      for (const item of pinItems) {
+        if (cancelled) return;
+
+        const coordinates = await geocodePlace(item.name);
+
+        if (cancelled) return;
+
+        if (coordinates) {
+          points.push({
+            name: item.name,
+            lat: coordinates.lat,
+            lon: coordinates.lon,
+            type: item.type,
+          });
         } else {
-          console.warn('Directions request failed due to ' + status);
+          failures.push(item.name);
         }
       }
-    );
-  }, [startPoint, destination, waypoints, transportMode]);
 
-  React.useEffect(() => {
-    if (isLoaded) {
-      calculateRoute();
-    }
-  }, [isLoaded, calculateRoute]);
+      if (cancelled) return;
 
-  if (loadError) {
-    return (
-      <div className="w-full h-full flex items-center justify-center bg-red-50 text-red-600 p-4 rounded-2xl text-xs font-semibold">
-        Error loading Google Maps. Check your API key.
-      </div>
-    );
-  }
+      setFailedNames(failures);
 
-  if (!isLoaded) {
-    return (
-      <div className="w-full h-full min-h-[480px] bg-sky-50/60 rounded-2xl flex flex-col items-center justify-center gap-2 text-[#1B3B2B]">
-        <div className="w-8 h-8 border-4 border-[#C29B38] border-t-transparent rounded-full animate-spin"></div>
-        <span className="text-xs font-bold uppercase tracking-wider">Loading Live Map...</span>
-      </div>
-    );
-  }
+      const redIcon = L.divIcon({
+        className: "ceylonwise-red-pin",
+        html: `
+          <div style="
+            width:30px;
+            height:30px;
+            background:#e53935;
+            border:3px solid white;
+            border-radius:50% 50% 50% 0;
+            transform:rotate(-45deg);
+            box-shadow:0 2px 7px rgba(0,0,0,0.4);
+            position:relative;
+          ">
+            <div style="
+              width:9px;
+              height:9px;
+              background:white;
+              border-radius:50%;
+              position:absolute;
+              top:8px;
+              left:8px;
+            "></div>
+          </div>
+        `,
+        iconSize: [30, 30],
+        iconAnchor: [15, 30],
+        popupAnchor: [0, -30],
+      });
+
+      const bounds: any[] = [];
+
+      points.forEach((point, index) => {
+        const marker = L.marker(
+          [point.lat, point.lon],
+          { icon: redIcon }
+        ).addTo(markerLayer);
+
+        let label = "RECOMMENDED DESTINATION";
+
+        if (point.type === "starting") {
+          label = "STARTING LOCATION";
+        } else if (point.type === "waypoint") {
+          label = `WAYPOINT ${index + 1}`;
+        }
+
+        marker.bindPopup(`
+          <div style="
+            min-width:170px;
+            font-family:Arial,sans-serif;
+            color:#24382e;
+          ">
+            <div style="
+              font-size:10px;
+              color:#a17b25;
+              font-weight:700;
+              margin-bottom:5px;
+            ">
+              ${label}
+            </div>
+
+            <strong style="font-size:14px">
+              ${escapeHtml(point.name)}
+            </strong>
+
+            <p style="
+              font-size:11px;
+              color:#666;
+              margin-top:7px;
+            ">
+              Click the pin to open this place in Google Maps.
+            </p>
+          </div>
+        `);
+
+        marker.on("click", () => {
+          const url =
+            `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+              `${point.name}, Sri Lanka`
+            )}`;
+
+          window.open(url, "_blank", "noopener,noreferrer");
+        });
+
+        bounds.push([point.lat, point.lon]);
+      });
+
+      if (cancelled) return;
+
+      if (bounds.length === 1) {
+        map.setView(bounds[0], 12);
+      } else if (bounds.length > 1) {
+        map.fitBounds(L.latLngBounds(bounds), {
+          padding: [40, 40],
+          maxZoom: 11,
+        });
+      } else {
+        map.setView(SRI_LANKA_CENTER, 7);
+      }
+
+      if (points.length > 0) {
+        setStatus(
+          selectedLocation
+            ? `${points.length} place${points.length === 1 ? "" : "s"} pinned for ${selectedName}.`
+            : `${points.length} recommended destination${points.length === 1 ? "" : "s"} pinned on the map.`
+        );
+      } else {
+        setStatus("Could not locate the places to show on the map.");
+      }
+
+      // Calculate distance and time.
+      // No route line is drawn.
+      if (
+        selectedLocation &&
+        selectedName &&
+        previousName
+      ) {
+        setStatus(
+          `Calculating distance and time: ${previousName} → ${selectedName}…`
+        );
+
+        const startPointResult = await geocodePlace(previousName);
+        const endPointResult = await geocodePlace(selectedName);
+
+        if (cancelled) return;
+
+        if (startPointResult && endPointResult) {
+          if (transportMode === "train") {
+            onRouteMetrics?.({
+              totalDistanceKm: 0,
+              estimatedDurationMinutes: 0,
+              waypointCount: waypointNames.length,
+              message:
+                "Train distance and timetable estimates are not available from the current free routing service.",
+            });
+          } else {
+            try {
+              const routingBase =
+                transportMode === "bike"
+                  ? "https://routing.openstreetmap.de/routed-bike/route/v1/driving/"
+                  : "https://router.project-osrm.org/route/v1/driving/";
+
+              const routeUrl =
+                `${routingBase}` +
+                `${startPointResult.lon},${startPointResult.lat};` +
+                `${endPointResult.lon},${endPointResult.lat}` +
+                "?overview=false";
+
+              const routeResponse = await fetch(routeUrl);
+
+              if (!routeResponse.ok) {
+                throw new Error("Route service unavailable.");
+              }
+
+              const routeData = await routeResponse.json();
+
+              if (!routeData.routes || !routeData.routes.length) {
+                throw new Error("No route found.");
+              }
+
+              const route = routeData.routes[0];
+
+              const distanceKm = Number(route.distance) / 1000;
+              const durationMinutes = Number(route.duration) / 60;
+
+              if (cancelled) return;
+
+              onRouteMetrics?.({
+                totalDistanceKm: distanceKm,
+                estimatedDurationMinutes: durationMinutes,
+                waypointCount: waypointNames.length,
+                message:
+                  transportMode === "bus"
+                    ? "Bus travel time is approximated using road routing."
+                    : transportMode === "bike"
+                      ? "Estimated using bicycle routing."
+                      : "Estimated using road routing.",
+              });
+            } catch {
+              if (cancelled) return;
+
+              onRouteMetrics?.({
+                totalDistanceKm: 0,
+                estimatedDurationMinutes: 0,
+                waypointCount: waypointNames.length,
+                message:
+                  "Could not calculate the distance and time. Please try again.",
+              });
+            }
+          }
+        } else {
+          onRouteMetrics?.({
+            totalDistanceKm: 0,
+            estimatedDurationMinutes: 0,
+            waypointCount: waypointNames.length,
+            message:
+              "Could not locate the previous or selected destination.",
+          });
+        }
+      }
+    };
+
+    run();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    mapReady,
+    selectedName,
+    previousName,
+    waypointSignature,
+    recommendedSignature,
+    transportMode,
+    startPoint,
+    onRouteMetrics,
+  ]);
 
   return (
-    <GoogleMap
-      mapContainerStyle={mapContainerStyle}
-      center={defaultCenter}
-      zoom={8}
-      options={{
-        zoomControl: true,
-        streetViewControl: false,
-        mapTypeControl: false,
-        fullscreenControl: false,
-      }}
-    >
-      {directionsResponse && (
-        <DirectionsRenderer
-          directions={directionsResponse}
-          options={{
-            polylineOptions: {
-              strokeColor: '#C29B38',
-              strokeWeight: 5,
-              strokeOpacity: 0.8,
-            },
-          }}
-        />
+    <div className="relative w-full h-full min-h-[480px] bg-[#eef3ed]">
+      <div
+        ref={mapElement}
+        className="absolute inset-0 z-0"
+      />
+
+      <div className="absolute left-3 top-3 z-[500] max-w-[85%] rounded-xl bg-white/95 px-3 py-2 text-[11px] font-semibold text-[#1B3B2B] shadow-md">
+        {status}
+
+        {failedNames.length > 0 && (
+          <div className="mt-1 font-normal text-red-700">
+            Not found: {failedNames.join(", ")}
+          </div>
+        )}
+      </div>
+
+      {selectedLocation && (
+        <div className="absolute bottom-3 left-3 z-[500] rounded-lg bg-white/95 px-3 py-2 text-[10px] text-gray-700 shadow">
+          <strong className="text-[#1B3B2B]">
+            {selectedName}
+          </strong>
+
+          <span className="ml-2">
+            {waypointNames.length > 0
+              ? `${waypointNames.length} associated waypoints`
+              : "Destination pin"}
+          </span>
+        </div>
       )}
-    </GoogleMap>
+
+      <div className="absolute bottom-3 right-3 z-[500] rounded-lg bg-white/95 px-2 py-1 text-[10px] text-gray-600 shadow">
+        Free map · OpenStreetMap
+      </div>
+    </div>
   );
 }
