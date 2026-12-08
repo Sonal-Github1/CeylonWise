@@ -4,7 +4,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
 import { User, Menu, X } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 interface NavbarProps {
   onOpenSearch?: () => void;
@@ -14,15 +14,50 @@ export default function Navbar({ onOpenSearch }: NavbarProps) {
   const router = useRouter();
   const pathname = usePathname();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [currentUser, setCurrentUser] = useState<{ name: string } | null>(null);
+  const [authStatus, setAuthStatus] = useState<'loading' | 'ready' | 'error'>('loading');
 
-  // Handle profile icon click behavior
+  useEffect(() => {
+    let active = true;
+
+    fetch('/api/auth/session', { cache: 'no-store' })
+      .then(async (response) => {
+        if (!response.ok) {
+          throw new Error('Unable to load session.');
+        }
+        const result = await response.json();
+        if (active) {
+          setCurrentUser(result.user);
+          setAuthStatus('ready');
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setAuthStatus('error');
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const handleProfileClick = () => {
-    const isLoggedIn = localStorage.getItem('ceylonwise_logged_in');
+    router.push(currentUser ? '/user' : '/auth');
+  };
 
-    if (!isLoggedIn) {
-      router.push('/auth'); // Redirects to sign in / up page if not logged in
-    } else {
-      router.push('/profile'); // Opens profile if logged in
+  const handleSignOut = async () => {
+    try {
+      const response = await fetch('/api/auth/session', { method: 'DELETE' });
+      if (!response.ok) {
+        throw new Error('Unable to sign out.');
+      }
+      setCurrentUser(null);
+      setIsMenuOpen(false);
+      router.replace('/');
+      router.refresh();
+    } catch {
+      setAuthStatus('error');
     }
   };
 
@@ -89,20 +124,31 @@ export default function Navbar({ onOpenSearch }: NavbarProps) {
             {/* User Profile Icon */}
             <button
               onClick={handleProfileClick}
-              aria-label="User Profile"
+              aria-label={currentUser ? 'Open user dashboard' : 'Sign in to your account'}
               className="p-3 rounded-full bg-white/40 border border-white/40 hover:bg-amber-100 hover:text-[#C29B38] transition shadow-sm hidden sm:flex items-center justify-center"
             >
               <User className="w-4 h-4 text-[#1F1714]" />
             </button>
 
-            {/* Sign In / Sign Up Buttons */}
             <div className="flex items-center space-x-2 pl-3 border-l border-gray-300/60 shrink-0">
-              <Link
-                href="/auth"
-                className="text-xs font-semibold bg-[#1B3B2B] text-white hover:bg-[#132a1e] px-3.5 py-1.5 rounded-xl transition shadow-sm"
-              >
-                Sign In / Up
-              </Link>
+              {authStatus === 'ready' && currentUser ? (
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="text-xs font-semibold bg-[#1B3B2B] text-white hover:bg-[#132a1e] px-3.5 py-1.5 rounded-xl transition shadow-sm"
+                >
+                  Sign Out
+                </button>
+              ) : authStatus === 'error' ? (
+                <span role="status" className="text-xs text-red-700">Session unavailable</span>
+              ) : authStatus === 'ready' ? (
+                <Link
+                  href="/auth"
+                  className="text-xs font-semibold bg-[#1B3B2B] text-white hover:bg-[#132a1e] px-3.5 py-1.5 rounded-xl transition shadow-sm"
+                >
+                  Sign In / Up
+                </Link>
+              ) : null}
             </div>
             {/* Mobile Hamburger Toggle Button */}
             <button
@@ -128,8 +174,19 @@ export default function Navbar({ onOpenSearch }: NavbarProps) {
           <Link href="/about" onClick={() => setIsMenuOpen(false)} className="text-base font-semibold text-[#1F1714] hover:text-[#C29B38]">About</Link>
 
           <div className="pt-6 border-t border-gray-200 flex items-center justify-between">
-            <Link href="/auth" onClick={() => setIsMenuOpen(false)} className="text-sm font-bold text-[#1B3B2B] hover:text-[#C29B38]">Sign In</Link>
-            <Link href="/auth" onClick={() => setIsMenuOpen(false)} className="text-sm font-bold bg-[#1B3B2B] text-white px-5 py-2.5 rounded-xl shadow-sm">Sign Up</Link>
+            {currentUser ? (
+              <>
+                <Link href="/user" onClick={() => setIsMenuOpen(false)} className="text-sm font-bold text-[#1B3B2B] hover:text-[#C29B38]">My Account</Link>
+                <button type="button" onClick={handleSignOut} className="text-sm font-bold bg-[#1B3B2B] text-white px-5 py-2.5 rounded-xl shadow-sm">Sign Out</button>
+              </>
+            ) : authStatus === 'error' ? (
+              <span role="status" className="text-sm text-red-700">Session unavailable</span>
+            ) : authStatus === 'ready' ? (
+              <>
+                <Link href="/auth" onClick={() => setIsMenuOpen(false)} className="text-sm font-bold text-[#1B3B2B] hover:text-[#C29B38]">Sign In</Link>
+                <Link href="/auth" onClick={() => setIsMenuOpen(false)} className="text-sm font-bold bg-[#1B3B2B] text-white px-5 py-2.5 rounded-xl shadow-sm">Sign Up</Link>
+              </>
+            ) : null}
           </div>
         </div>
       )}
