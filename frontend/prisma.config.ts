@@ -1,18 +1,12 @@
-import { definePrismaConfig } from "prisma/config";
+import { defineConfig } from "prisma/config";
 import "dotenv/config";
 
-export default definePrismaConfig({
-  orm: {
-    schema: "prisma/schema.prisma",
-    migrations: {
-      path: "prisma/migrations",
-      seed: "tsx prisma/seed.ts",
-    },
+export default defineConfig({
+  schema: "../prisma/schema.prisma",
+  migrations: {
+    path: "../prisma/migrations",
   },
   datasource: {
     url: process.env.DATABASE_URL,
-  },
-  skills: {
-    agents: ["claude", "cursor", "agents", "devin"],
   },
 });

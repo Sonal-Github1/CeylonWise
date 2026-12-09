@@ -1,16 +1,63 @@
+
 "use client";
 
 import { useState } from 'react';
+import type { FormEvent } from 'react';
 import Navbar from './components/Navbar';
-import { MapPin, Navigation, Route, Car, Train, Bus, Bike, Plus, Sparkles, Layers, Calculator } from 'lucide-react';
+import {
+  MapPin, Navigation, Route, Car, Train, Bus, Bike, Plus,
+  Sparkles, Layers, Calculator
+} from 'lucide-react';
 import InteractiveMap from './components/InteractiveMap';
+
+type RouteMetrics = {
+  totalDistanceKm: number;
+  estimatedDurationMinutes: number;
+  waypointCount: number;
+  message?: string;
+};
 
 export default function Home() {
   const [loading, setLoading] = useState(false);
+  const [errorMessage, setErrorMessage] = useState("");
   const [itinerary, setItinerary] = useState<any>(null);
 
+  const [baseCurrency, setBaseCurrency] = useState('USD');
+  const [items, setItems] = useState<any[]>([]);
 
-  // New interactive questionnaire & parameter states
+  const exchangeRates: Record<string, number> = {
+    USD: 1,
+    EUR: 0.86,
+    GBP: 0.75,
+    LKR: 305,
+  };
+
+  const currencySymbols: Record<string, string> = {
+    USD: '$',
+    EUR: '€',
+    GBP: '£',
+    LKR: 'Rs. ',
+  };
+
+  const convertCurrency = (amount: number) =>
+    amount * exchangeRates[baseCurrency];
+
+  const formatCurrency = (amount: number) => {
+    const convertedAmount = convertCurrency(amount);
+    return `${currencySymbols[baseCurrency]}${convertedAmount.toLocaleString('en-US', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })}`;
+  };
+
+  const formatUSD = (amount: number) =>
+    new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency: 'USD',
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(amount);
+
   const [userFeedback, setUserFeedback] = useState('');
   const [travelType, setTravelType] = useState('Cultural & Heritage');
   const [groupCategory, setGroupCategory] = useState('Couple');
@@ -34,65 +81,141 @@ export default function Home() {
     estimatedDurationHours: 0
   });
 
+  const [selectedRouteMetrics, setSelectedRouteMetrics] =
+    useState<RouteMetrics | null>(null);
+
+  const [selectedLocationIndex, setSelectedLocationIndex] =
+    useState<number | null>(null);
+
+  const [startPoint, setStartPoint] = useState('');
+  const [destination, setDestination] = useState('');
+  const [transportMode, setTransportMode] =
+    useState<'car' | 'train' | 'bus' | 'bike'>('car');
+  const [waypoints, setWaypoints] = useState<string[]>([]);
+  const [newWaypoint, setNewWaypoint] = useState('');
+
+  const recommendedLocations = Array.isArray(itinerary?.locations)
+    ? itinerary.locations
+    : [];
+
+  const selectedLocation =
+    selectedLocationIndex !== null
+      ? recommendedLocations[selectedLocationIndex] || null
+      : null;
+
+  // Previous destination for calculating the selected destination's route.
+  // The first destination starts from the user's Starting Point.
+  const previousLocation =
+    selectedLocationIndex !== null && selectedLocationIndex > 0
+      ? recommendedLocations[selectedLocationIndex - 1]
+      : selectedLocationIndex === 0 && startPoint.trim()
+        ? { name: startPoint.trim() }
+        : null;
+
+  // Count only the waypoints belonging to the selected AI destination.
+  const selectedWaypointCount =
+    selectedLocation && Array.isArray(selectedLocation.waypoints)
+      ? selectedLocation.waypoints.length
+      : 0;
+
+  const buildUserInputsPayload = () => ({
+    journeyVibeAndFeedback: {
+      prompt: userFeedback,
+      travelStyle: travelType,
+      groupCategory: groupCategory,
+      numberOfPeople:
+        groupCategory === 'Family' || groupCategory === 'Friends Group'
+          ? Number(numberOfPeople) || 1
+          : groupCategory === 'Couple'
+            ? 2
+            : 1,
+      budgetTier: budgetLevel,
+      duration: durationDays,
+    },
+    routeAndWaypointControl: {
+      transportMode: transportMode,
+      startingPoint: startPoint,
+      finalDestination: destination,
+      waypoints: waypoints,
+    },
+    timestamp: new Date().toISOString(),
+  });
+
   const handleGenerate = async () => {
-    if (!userFeedback.trim()) return;
     setLoading(true);
+    setErrorMessage("");
+    setItems([]);
+    setSelectedLocationIndex(null);
+    setSelectedRouteMetrics(null);
 
     const payload = buildUserInputsPayload();
     console.log("Generated JSON Payload:", JSON.stringify(payload, null, 2));
 
     try {
-      const response = await fetch('http://localhost:8000/api/recommend', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+      const response = await fetch("http://localhost:8000/api/recommend", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const data = await response.json();
-      const resultObj = data.optimizedItinerary || data;
-      if (resultObj) {
-        setItinerary(resultObj);
-        console.log("Itinerary generated from backend:", resultObj);
+
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok || data.success === false) {
+        throw new Error(
+          data.detail || data.message ||
+          `Backend request failed (${response.status}).`
+        );
       }
+
+      const resultObj = data.optimizedItinerary;
+
+      if (
+        !resultObj ||
+        !Array.isArray(resultObj.locations) ||
+        !Array.isArray(resultObj.days)
+      ) {
+        throw new Error(
+          "The AI response did not include recommended locations and a day-by-day itinerary."
+        );
+      }
+
+      setItinerary(resultObj);
+
+      const receivedItems = Array.isArray(resultObj.cost_items)
+        ? resultObj.cost_items
+        : Array.isArray(data.cost_items)
+          ? data.cost_items
+          : [];
+
+      setItems(receivedItems);
+
+      if (data.metrics) {
+        setMetrics({
+          totalDistanceKm: Number(data.metrics.totalDistanceKm) || 0,
+          estimatedDurationHours:
+            Number(data.metrics.estimatedDurationHours) || 0,
+        });
+      }
+
+      console.log("Personalized AI itinerary generated:", resultObj);
+      console.log("AI budget items:", receivedItems);
+
     } catch (error) {
-      console.error('Failed to connect to Python backend:', error);
+      console.error("Failed to generate AI recommendations:", error);
+
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : "Could not generate recommendations. Please check the backend."
+      );
     } finally {
       setLoading(false);
     }
   };
 
-  const [startPoint, setStartPoint] = useState('');
-  const [destination, setDestination] = useState('');
-  const [transportMode, setTransportMode] = useState<'car' | 'train' | 'bus' | 'bike'>('car');
-  const [waypoints, setWaypoints] = useState<string[]>([]);
-  const [newWaypoint, setNewWaypoint] = useState('');
-
-  const buildUserInputsPayload = () => {
-    return {
-      journeyVibeAndFeedback: {
-        prompt: userFeedback,
-        travelStyle: travelType,
-        groupCategory: groupCategory,
-        numberOfPeople:
-          groupCategory === 'Family' || groupCategory === 'Friends Group'
-            ? Number(numberOfPeople) || 1
-            : groupCategory === 'Couple'
-              ? 2
-              : 1,
-        budgetTier: budgetLevel,
-        duration: durationDays,
-      },
-      routeAndWaypointControl: {
-        transportMode: transportMode,
-        startingPoint: startPoint,
-        finalDestination: destination,
-        waypoints: waypoints,
-      },
-      timestamp: new Date().toISOString(),
-    };
-  };
-
-  const handleAddWaypoint = (e: React.FormEvent) => {
+  const handleAddWaypoint = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+
     if (newWaypoint.trim()) {
       setWaypoints([...waypoints, newWaypoint.trim()]);
       setNewWaypoint('');
@@ -103,29 +226,36 @@ export default function Home() {
     setWaypoints(waypoints.filter((_, i) => i !== index));
   };
 
-  const [baseCurrency, setBaseCurrency] = useState('USD');
-  const exchangeRate = 305;
-  const handleGenerateItinerary = async () => {
-    try {
-      const response = await fetch('http://localhost:8000/api/generate-itinerary', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ startPoint, destination, waypoints })
-      });
+  const totalInBase = items.reduce((total, item) => {
+    const cost = Number(item.cost) || 0;
+    const days = Number(item.days) || 0;
+    return total + (cost * days);
+  }, 0);
 
-      const data = await response.json();
+  const totalInLKR = totalInBase * exchangeRates.LKR;
 
-      // The backend JSON sends the itemized cost breakdown here:
-      // e.g., data.cost_items = [ { id: 1, name: 'Accommodation & Stay', cost: 45, days: 5 }, ... ]
-      setItems(data.cost_items || []);
+  const travellerCount =
+    groupCategory === 'Family' || groupCategory === 'Friends Group'
+      ? Math.max(1, Number(numberOfPeople) || 1)
+      : groupCategory === 'Couple'
+        ? 2
+        : 1;
 
-    } catch (error) {
-      console.error("Failed to fetch cost items:", error);
-    }
+  const totalPerPerson = totalInBase / travellerCount;
+
+  // Correctly round the total minutes before splitting into hours and minutes.
+  const formatTravelTime = (minutes: number) => {
+    if (!Number.isFinite(minutes) || minutes <= 0) return '—';
+
+    const totalMinutes = Math.round(minutes);
+    const hours = Math.floor(totalMinutes / 60);
+    const remainingMinutes = totalMinutes % 60;
+
+    if (hours === 0) return `${remainingMinutes} min`;
+    if (remainingMinutes === 0) return `${hours} hrs`;
+
+    return `${hours} hrs ${remainingMinutes} min`;
   };
-  const [items, setItems] = useState<any[]>([]);
-  const [totalInBase, setTotalInBase] = useState<number>(0);
-  const [totalInLKR, setTotalInLKR] = useState<number>(0);
 
   return (
     <main className="min-h-screen bg-[#FDFBF7] text-[#2A211C] relative overflow-hidden">
@@ -135,10 +265,7 @@ export default function Home() {
         className="relative min-h-[92vh] flex flex-col justify-between pt-48 pb-8 px-6 sm:px-12 lg:px-20 bg-cover bg-center bg-no-repeat"
         style={{ backgroundImage: `url('/images/banner2.jpg')` }}
       >
-        {/* Two-Column Grid for Hero Content & Dynamic Right-Side Result */}
         <div className="max-w-7xl mx-w-full w-full grid grid-cols-1 lg:grid-cols-12 gap-8 items-center z-10 mt-4">
-
-          {/* Left Column: Title & Search Input */}
           <div className="lg:col-span-6 space-y-6">
             <div>
               <p className="text-xs sm:text-sm uppercase tracking-[0.25em] text-[#1B3B2B] font-bold mb-2">
@@ -156,21 +283,12 @@ export default function Home() {
             </div>
           </div>
 
-          {/* Right Column: Dynamic AI Result / Loader (Appears only on search) */}
           <div className="lg:col-span-6">
-
-            {/* Global Keyframe Injection for Smooth Slide-Down Animation */}
             <style dangerouslySetInnerHTML={{
               __html: `
               @keyframes fadeInDown {
-                0% {
-                  opacity: 0;
-                  transform: translateY(-20px);
-                }
-                100% {
-                  opacity: 1;
-                  transform: translateY(0);
-                }
+                0% { opacity: 0; transform: translateY(-20px); }
+                100% { opacity: 1; transform: translateY(0); }
               }
               .fade-in-down {
                 animation: fadeInDown 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
@@ -189,14 +307,14 @@ export default function Home() {
                 }}
               >
                 <div className="w-8 h-8 border-4 border-[#C29B38] border-t-transparent rounded-full animate-spin mx-auto"></div>
-                <p className="text-xs font-bold tracking-widest text-[#1B3B2B] uppercase">Crafting your custom itinerary...</p>
+                <p className="text-xs font-bold tracking-widest text-[#1B3B2B] uppercase">
+                  Crafting your custom itinerary...
+                </p>
               </div>
             )}
           </div>
-
         </div>
 
-        {/* Bottom Feature Highlights Bar with Lighter Frosted Look */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 pt-6 border-t border-white/30 max-w-7xl mx-auto w-full mt-8 z-10">
           <div className="flex items-center space-x-3 p-4 rounded-2xl bg-white/40 backdrop-blur-md border border-white/40 shadow-md">
             <div className="text-2xl text-[#C29B38]">🏛️</div>
@@ -229,10 +347,7 @@ export default function Home() {
         </div>
       </div>
 
-      {/* Unified AI Journey & Route Planning Section */}
       <div className="relative z-10 max-w-7xl mx-auto px-6 pt-36 pb-16 space-y-10">
-
-        {/* Master Section Title */}
         <div className="text-center space-y-3 max-w-3xl mx-auto">
           <p className="text-xs uppercase tracking-[0.25em] text-[#1B3B2B] font-bold flex items-center justify-center gap-1.5">
             <Navigation className="w-3.5 h-3.5 text-[#C29B38]" /> Smart AI Planning & Navigation
@@ -245,13 +360,8 @@ export default function Home() {
           </p>
         </div>
 
-        {/* Workspace Grid: Left Controls (Questionnaire + Route Parameters) & Right Map UI */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-
-          {/* Left Panel: Questionnaire & Route Parameters */}
           <div className="lg:col-span-5 space-y-6">
-
-            {/* Sub-Card 1: Journey Vibe & Questionnaire */}
             <div className="bg-white rounded-3xl p-6 shadow-xl border border-amber-900/15 space-y-5">
               <h3 className="font-serif font-bold text-base text-[#1B3B2B] flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-[#C29B38]" /> 1. Journey Vibe & Feedback
@@ -266,7 +376,6 @@ export default function Home() {
                 />
               </div>
 
-              {/* Travel Style Buttons */}
               <div className="space-y-1.5">
                 <label className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Travel Style</label>
                 <div className="grid grid-cols-2 gap-2">
@@ -283,7 +392,6 @@ export default function Home() {
                 </div>
               </div>
 
-              {/* Group Category Buttons */}
               <div className="space-y-1.5">
                 <label className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Travel Group</label>
                 <div className="grid grid-cols-2 gap-2">
@@ -300,7 +408,6 @@ export default function Home() {
                 </div>
               </div>
 
-              {/* Budget & Duration Grid */}
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <label className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Budget Tier</label>
@@ -323,7 +430,7 @@ export default function Home() {
                     className="w-full bg-gray-50 border border-gray-200 rounded-xl p-2.5 text-xs font-semibold text-gray-800 focus:outline-none focus:border-[#C29B38]"
                   />
                 </div>
-                {/* Conditional Number of People Input (Appears only for Family or Friends Group) */}
+
                 {(groupCategory === 'Family' || groupCategory === 'Friends Group') && (
                   <div className="space-y-1.5 fade-in-down">
                     <label className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Number of People</label>
@@ -341,13 +448,11 @@ export default function Home() {
               </div>
             </div>
 
-            {/* Sub-Card 2: Route Parameters & Waypoints */}
             <div className="bg-white rounded-3xl p-6 shadow-xl border border-amber-900/15 space-y-6">
               <h3 className="font-serif font-bold text-base text-[#1B3B2B] flex items-center gap-2">
                 <Route className="w-4 h-4 text-[#C29B38]" /> 2. Route & Waypoint Control
               </h3>
 
-              {/* Transport Mode Selector */}
               <div className="space-y-2">
                 <label className="text-xs font-bold uppercase tracking-wider text-gray-500">Mode of Transport</label>
                 <div className="grid grid-cols-4 gap-2">
@@ -355,7 +460,10 @@ export default function Home() {
                     <button
                       key={m}
                       type="button"
-                      onClick={() => setTransportMode(m)}
+                      onClick={() => {
+                        setTransportMode(m);
+                        setSelectedRouteMetrics(null);
+                      }}
                       className={`flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-semibold border transition ${transportMode === m ? 'bg-[#1B3B2B] text-white border-[#1B3B2B]' : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'}`}
                     >
                       {m === 'car' && <Car className="w-3.5 h-3.5" />}
@@ -368,7 +476,6 @@ export default function Home() {
                 </div>
               </div>
 
-              {/* Start & End Points */}
               <div className="space-y-3">
                 <div className="space-y-1">
                   <label className="text-xs font-bold uppercase tracking-wider text-gray-500">Starting Point</label>
@@ -397,7 +504,6 @@ export default function Home() {
                 </div>
               </div>
 
-              {/* Waypoints List */}
               <div className="space-y-2">
                 <label className="text-xs font-bold uppercase tracking-wider text-gray-500">Stopovers & Waypoints (OPTIONAL)</label>
                 <div className="space-y-2 max-h-32 overflow-y-auto pr-1">
@@ -407,7 +513,7 @@ export default function Home() {
                         <span className="w-4 h-4 rounded-full bg-amber-100 text-[#C29B38] flex items-center justify-center font-bold text-[10px]">{index + 1}</span>
                         {wp}
                       </span>
-                      <button onClick={() => removeWaypoint(index)} className="text-gray-400 hover:text-red-600 font-bold text-xs px-1">✕</button>
+                      <button type="button" onClick={() => removeWaypoint(index)} className="text-gray-400 hover:text-red-600 font-bold text-xs px-1">✕</button>
                     </div>
                   ))}
                 </div>
@@ -426,8 +532,8 @@ export default function Home() {
                 </form>
               </div>
 
-              {/* Action Button */}
               <button
+                type="button"
                 onClick={handleGenerate}
                 disabled={loading}
                 className="w-full py-4 rounded-2xl bg-gradient-to-r from-[#C29B38] to-[#D4AF37] text-[#1B3B2B] font-bold text-xs tracking-wider uppercase hover:opacity-95 transition shadow-lg flex items-center justify-center gap-2 disabled:opacity-50"
@@ -435,11 +541,15 @@ export default function Home() {
                 {loading ? <span className="w-4 h-4 border-2 border-[#1B3B2B] border-t-transparent rounded-full animate-spin"></span> : <Sparkles className="w-4 h-4" />}
                 {loading ? 'Synthesizing Blueprint...' : 'Generate AI Itinerary & Map'}
               </button>
-            </div>
 
+              {errorMessage && (
+                <p role="alert" className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+                  {errorMessage}
+                </p>
+              )}
+            </div>
           </div>
 
-          {/* Right Panel: Google Maps Preview & Metrics Layer */}
           <div className="lg:col-span-7 h-full">
             <div className="bg-white rounded-3xl p-4 shadow-xl border border-amber-900/15 relative overflow-hidden flex flex-col justify-between h-full">
               <div className="flex justify-between items-center mb-4 px-2">
@@ -460,43 +570,77 @@ export default function Home() {
                   destination={destination}
                   waypoints={waypoints}
                   transportMode={transportMode}
+                  recommendedLocations={recommendedLocations}
+                  selectedLocation={selectedLocation}
+                  previousLocation={previousLocation}
+                  onRouteMetrics={setSelectedRouteMetrics}
                 />
               </div>
 
-              {/* Dynamic Metrics Grid */}
+              {/* Route metrics */}
               <div className="grid grid-cols-3 gap-4 mt-4 px-2">
+
+                {/* Distance */}
                 <div className="bg-gray-50 p-3 rounded-2xl border border-gray-200 text-center">
-                  <span className="text-[10px] text-gray-400 font-bold uppercase block">Total Distance</span>
+                  <span className="text-[10px] text-gray-400 font-bold uppercase block">
+                    {selectedLocation ? 'Route Distance' : 'Total Distance'}
+                  </span>
+
                   <span className="text-xs sm:text-sm font-serif font-bold text-[#1B3B2B]">
-                    {metrics.totalDistanceKm > 0 ? `${metrics.totalDistanceKm} km` : '—'}
+                    {selectedLocation
+                      ? selectedRouteMetrics && selectedRouteMetrics.totalDistanceKm > 0
+                        ? `${selectedRouteMetrics.totalDistanceKm.toFixed(1)} km`
+                        : '—'
+                      : metrics.totalDistanceKm > 0
+                        ? `${metrics.totalDistanceKm} km`
+                        : '—'}
                   </span>
                 </div>
+
+                {/* Travel Time */}
                 <div className="bg-gray-50 p-3 rounded-2xl border border-gray-200 text-center">
-                  <span className="text-[10px] text-gray-400 font-bold uppercase block">Est. Drive Time</span>
+                  <span className="text-[10px] text-gray-400 font-bold uppercase block">
+                    Est. Travel Time
+                  </span>
+
                   <span className="text-xs sm:text-sm font-serif font-bold text-[#1B3B2B]">
-                    {metrics.estimatedDurationHours > 0 ? `${metrics.estimatedDurationHours} hrs` : '—'}
+                    {selectedLocation
+                      ? selectedRouteMetrics
+                        ? formatTravelTime(selectedRouteMetrics.estimatedDurationMinutes)
+                        : '—'
+                      : metrics.estimatedDurationHours > 0
+                        ? `${metrics.estimatedDurationHours} hrs`
+                        : '—'}
                   </span>
                 </div>
+
+                {/* Selected destination waypoint count */}
                 <div className="bg-gray-50 p-3 rounded-2xl border border-gray-200 text-center">
-                  <span className="text-[10px] text-gray-400 font-bold uppercase block">Waypoints</span>
+                  <span className="text-[10px] text-gray-400 font-bold uppercase block">
+                    {selectedLocation ? 'Destination Waypoints' : 'Waypoints'}
+                  </span>
+
                   <span className="text-xs sm:text-sm font-serif font-bold text-[#1B3B2B]">
-                    {waypoints.length > 0 ? `${waypoints.length + 2} Stops` : '2 Stops'}
+                    {selectedLocation
+                      ? `${selectedWaypointCount} Stops`
+                      : '—'}
                   </span>
                 </div>
               </div>
+
+              {selectedLocation && (
+                <p className="px-2 pt-3 text-[11px] text-gray-500">
+                  Selected: {previousLocation?.name || startPoint || 'Starting Point'} → {selectedLocation.name}
+                  {selectedRouteMetrics?.message ? ` · ${selectedRouteMetrics.message}` : ''}
+                </p>
+              )}
             </div>
           </div>
-
         </div>
-
       </div>
 
-      {/* Journey Summary & Cost Estimation Result Section (Static with Blur Overlay) */}
       <div className="max-w-7xl mx-auto px-6 mt-12 relative">
-        <div className={`bg-white rounded-3xl p-8 shadow-xl border border-amber-900/15 space-y-8 transition-all duration-500 relative overflow-hidden ${!itinerary ? 'blur-md select-none pointer-events-none opacity-90' : 'blur-none opacity-100'
-          }`}>
-
-          {/* Header + Slide Deck Button */}
+        <div className={`bg-white rounded-3xl p-8 shadow-xl border border-amber-900/15 space-y-8 transition-all duration-500 relative overflow-hidden ${!itinerary ? 'blur-md select-none pointer-events-none opacity-90' : 'blur-none opacity-100'}`}>
           <div className="flex flex-col md:flex-row md:items-center justify-between border-b border-gray-100 pb-6 gap-4">
             <div>
               <span className="text-xs font-bold uppercase tracking-widest text-[#C29B38] flex items-center gap-1.5 mb-1">
@@ -508,10 +652,7 @@ export default function Home() {
             </div>
           </div>
 
-          {/* Two-Column Layout: Left = Description & Highlights, Right = Cost Breakdown */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-
-            {/* Left Column: Trip Overview & Key Highlights */}
             <div className="lg:col-span-7 space-y-6">
               <div>
                 <h4 className="text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">
@@ -522,7 +663,99 @@ export default function Home() {
                 </p>
               </div>
 
-              {/* Quick Highlights Summary Grid */}
+              {recommendedLocations.length > 0 && (
+                <div className="space-y-3">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-gray-500">
+                    AI Recommended Destinations
+                  </h4>
+
+                  <p className="text-[11px] text-gray-500">
+                    Select a destination to view its route, travel time and associated waypoints on the map.
+                  </p>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {recommendedLocations.map((place: any, index: number) => {
+                      const isSelected = selectedLocationIndex === index;
+
+                      return (
+                        <button
+                          type="button"
+                          key={`${place.name || "place"}-${index}`}
+                          onClick={() => {
+                            setSelectedLocationIndex(index);
+                            setSelectedRouteMetrics(null);
+                          }}
+                          className={`text-left rounded-2xl border p-4 transition-all ${
+                            isSelected
+                              ? 'border-[#1B3B2B] bg-[#edf3ee] ring-2 ring-[#1B3B2B]/20 shadow-md'
+                              : 'border-amber-900/10 bg-[#FDFBF7] hover:border-[#C29B38] hover:shadow-sm'
+                          }`}
+                        >
+                          <div className="flex items-start gap-2">
+                            <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${
+                              isSelected
+                                ? 'bg-[#C29B38] text-[#1B3B2B]'
+                                : 'bg-[#1B3B2B] text-white'
+                            }`}>
+                              {index + 1}
+                            </span>
+
+                            <div className="min-w-0">
+                              <p className="text-sm font-bold text-[#1B3B2B]">
+                                {place.name}
+                              </p>
+
+                              <p className="mt-1 text-[10px] font-semibold text-[#A17B25]">
+                                {place.category || "Recommended destination"}
+                                {place.day ? ` · Day ${place.day}` : ""}
+                              </p>
+
+                              <p className="mt-2 text-xs leading-relaxed text-gray-600">
+                                {place.description}
+                              </p>
+
+                              {Array.isArray(place.highlights) && place.highlights.length > 0 && (
+                                <ul className="mt-2 list-disc pl-4 text-[11px] text-gray-600">
+                                  {place.highlights.map((highlight: string, i: number) => (
+                                    <li key={`${highlight}-${i}`}>{highlight}</li>
+                                  ))}
+                                </ul>
+                              )}
+
+                              <span className={`inline-block mt-3 text-[10px] font-bold uppercase tracking-wide ${
+                                isSelected ? 'text-[#1B3B2B]' : 'text-[#A17B25]'
+                              }`}>
+                                {isSelected ? 'Selected destination' : 'Click to view route →'}
+                              </span>
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {Array.isArray(itinerary?.days) && itinerary.days.length > 0 && (
+                <div className="space-y-3">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-gray-500">
+                    Day-by-Day AI Itinerary
+                  </h4>
+                  {itinerary.days.map((day: any, index: number) => (
+                    <div key={`${day.day || index}-${day.title || "day"}`} className="rounded-2xl border border-amber-900/10 p-4">
+                      <p className="text-sm font-bold text-[#1B3B2B]">
+                        Day {day.day || index + 1}: {day.title}
+                      </p>
+                      <ul className="mt-2 list-disc space-y-1 pl-5 text-xs leading-relaxed text-gray-700">
+                        {(day.activities || []).map((activity: string, i: number) => (
+                          <li key={`${activity}-${i}`}>{activity}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              )}
+
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="bg-[#FDFBF7] p-3.5 rounded-2xl border border-amber-900/10 text-center">
                   <span className="text-[10px] font-bold text-gray-400 uppercase block">Travel Style</span>
@@ -543,13 +776,13 @@ export default function Home() {
               </div>
             </div>
 
-            {/* Right Column: Dynamic Cost Estimation Card */}
             <div className="lg:col-span-5 bg-[#FDFBF7] rounded-3xl p-6 border border-amber-900/15 space-y-6 flex flex-col justify-between">
               <div className="space-y-4">
                 <div className="flex items-center justify-between border-b border-amber-900/10 pb-3">
                   <h4 className="font-serif font-bold text-base text-[#1B3B2B] flex items-center gap-2">
                     <Calculator className="w-4 h-4 text-[#C29B38]" /> Estimated Trip Budget
                   </h4>
+
                   <div className="flex items-center gap-1 text-[11px] font-semibold text-gray-600">
                     <span>Currency:</span>
                     <select
@@ -565,47 +798,96 @@ export default function Home() {
                   </div>
                 </div>
 
-                {/* Itemized Cost Breakdown */}
                 <div className="space-y-2.5 text-xs">
-                  {items.map((item) => (
-                    <div key={item.id} className="flex justify-between items-center py-1.5 border-b border-gray-200/60">
-                      <span className="text-gray-700 font-medium">{item.name}</span>
-                      <span className="font-bold text-[#1B3B2B]">
-                        {baseCurrency === 'USD' ? '$' : baseCurrency === 'EUR' ? '€' : baseCurrency === 'GBP' ? '£' : 'Rs.'}
-                        {(item.cost * item.days).toLocaleString()}
-                      </span>
+                  {items.length > 0 ? (
+                    items.map((item, index) => {
+                      const itemCost = Number(item.cost) || 0;
+                      const itemDays = Number(item.days) || 0;
+                      const itemTotal = itemCost * itemDays;
+
+                      return (
+                        <div
+                          key={item.id ?? `${item.name}-${index}`}
+                          className="flex justify-between items-center py-1.5 border-b border-gray-200/60"
+                        >
+                          <div>
+                            <span className="text-gray-700 font-medium">
+                              {item.name || 'Estimated expense'}
+                            </span>
+
+                            {itemDays > 1 && (
+                              <span className="block text-[10px] text-gray-400">
+                                {itemDays} days
+                              </span>
+                            )}
+
+                            {itemDays <= 1 && (
+                              <span className="block text-[10px] text-gray-400">
+                                Total trip estimate
+                              </span>
+                            )}
+                          </div>
+
+                          <span className="font-semibold text-[#1B3B2B]">
+                            {formatCurrency(itemTotal)}
+                          </span>
+                        </div>
+                      );
+                    })
+                  ) : (
+                    <div className="py-5 text-center">
+                      <p className="text-xs text-gray-500 font-medium">
+                        Budget details will appear after generating your AI itinerary.
+                      </p>
                     </div>
-                  ))}
+                  )}
                 </div>
               </div>
 
-              {/* Total Cost Display */}
-              <div className="pt-4 border-t border-amber-900/15 space-y-2">
+              <div className="pt-4 border-t border-amber-900/15 space-y-3">
                 <div className="flex justify-between items-baseline">
                   <span className="text-xs font-bold uppercase tracking-wider text-gray-500">Total Est. Cost</span>
+
                   <div className="text-right">
                     <span className="text-2xl font-serif font-bold text-[#1B3B2B]">
-                      {baseCurrency === 'USD' ? '$' : baseCurrency === 'EUR' ? '€' : baseCurrency === 'GBP' ? '£' : 'Rs.'}
-                      {totalInBase.toLocaleString()}
+                      {formatCurrency(totalInBase)}
                     </span>
+
+                    {baseCurrency !== 'USD' && (
+                      <span className="text-[11px] text-gray-500 font-medium block">
+                        Original estimate: {formatUSD(totalInBase)}
+                      </span>
+                    )}
+
                     {baseCurrency !== 'LKR' && (
                       <span className="text-[11px] text-gray-500 font-medium block">
-                        ≈ LKR {totalInLKR.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                        ≈ LKR {totalInLKR.toLocaleString('en-US', {
+                          maximumFractionDigits: 0
+                        })}
                       </span>
                     )}
                   </div>
                 </div>
+
+                {items.length > 0 && (
+                  <div className="flex justify-between items-baseline">
+                    <span className="text-xs font-bold uppercase tracking-wider text-gray-500">
+                      Est. Cost Per Person
+                    </span>
+                    <span className="text-sm font-bold text-[#1B3B2B]">
+                      {formatCurrency(totalPerPerson)}
+                    </span>
+                  </div>
+                )}
+
                 <p className="text-[10px] text-gray-400 font-medium text-center pt-2">
-                  *Estimates cover accommodation, transport, dining, and entry activities for the selected parameters.
+                  *Estimates cover accommodation, transport, dining, and entry activities for the selected parameters. Currency conversions are approximate.
                 </p>
               </div>
-
             </div>
-
           </div>
         </div>
 
-        {/* Lock Overlay Banner when no itinerary is generated yet */}
         {!itinerary && (
           <div className="absolute inset-0 flex items-center justify-center z-10">
             <div className="bg-[#1B3B2B]/90 text-white backdrop-blur-md px-6 py-3.5 rounded-2xl shadow-2xl border border-amber-900/20 flex items-center gap-2.5 animate-pulse">
@@ -618,7 +900,6 @@ export default function Home() {
         )}
       </div>
 
-      {/* Footer / End of Home Page Section */}
       <footer className="mt-20 border-t border-gray-200/60 bg-white/40 backdrop-blur-md pt-16 pb-12 px-6">
         <div className="max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-4 gap-10 mb-12">
           <div className="md:col-span-2 space-y-4">
@@ -629,6 +910,7 @@ export default function Home() {
               Your intelligent travel companion for discovering the wonders of Sri Lanka. Plan routes, save custom itineraries, and travel like a local.
             </p>
           </div>
+
           <div>
             <h3 className="text-xs font-bold uppercase tracking-wider text-[#1B3B2B] mb-4">
               Explore
@@ -640,6 +922,7 @@ export default function Home() {
               <li><a href="/about" className="hover:text-[#C29B38] transition">About Us</a></li>
             </ul>
           </div>
+
           <div>
             <h3 className="text-xs font-bold uppercase tracking-wider text-[#1B3B2B] mb-4">
               Account
@@ -651,11 +934,12 @@ export default function Home() {
             </ul>
           </div>
         </div>
+
         <div className="max-w-7xl mx-auto pt-8 border-t border-gray-200/40 flex flex-col sm:flex-row items-center justify-between text-xs text-gray-500">
           <p>© 2026 CeylonWise. All rights reserved.</p>
           <p className="mt-2 sm:mt-0">Designed for smart travelers across Sri Lanka 🇱🇰</p>
         </div>
       </footer>
-    </main >
+    </main>
   );
 }
