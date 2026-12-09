@@ -1,0 +1,17 @@
+{
+  "journeyVibeAndFeedback": {
+    "prompt": "testing for back end",
+    "travelStyle": "Wildlife & Nature",
+    "groupCategory": "Friends Group",
+    "numberOfPeople": 8,
+    "budgetTier": "Moderate",
+    "duration": "10 Days"
+  },
+  "routeAndWaypointControl": {
+    "transportMode": "bike",
+    "startingPoint": "colombo",
+    "finalDestination": "",
+    "waypoints": []
+  },
+  "timestamp": "2026-12-05T08:43:49.222Z"
+}

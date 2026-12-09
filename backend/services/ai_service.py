@@ -116,6 +116,7 @@ Return valid JSON only, with exactly these top-level fields:
       "description": "Why this place suits the user",
       "highlights": ["Short descriptive highlight 1", "Short descriptive highlight 2"],
       "waypoints": ["Real nearby place 1", "Real nearby place 2"],
+      "highlights": ["Highlight 1", "Highlight 2"],
       "day": 1
     }
   ],
@@ -222,7 +223,6 @@ Return exactly {duration} day objects.
         )
 
         content = completion.choices[0].message.content
-
         if not content:
             raise ValueError("Groq returned an empty response.")
 

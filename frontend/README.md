@@ -34,3 +34,19 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+
+## Authentication setup
+
+Email/password authentication uses the PostgreSQL database defined by the Prisma schema. Copy `frontend/.env.example` to `frontend/.env`, then set `DATABASE_URL` and replace `AUTH_SECRET` with a random value of at least 32 characters. You can generate a secret with:
+
+```bash
+node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
+```
+
+For a local development database, apply the schema from the `frontend` directory with:
+
+```bash
+npx prisma db push
+```
+
+Only run this against a development database; review an appropriate migration plan before changing a production database.
