@@ -50,3 +50,5 @@ npx prisma db push
 ```
 
 Only run this against a development database; review an appropriate migration plan before changing a production database.
+
+Signed-in users can save generated journeys to their profile. The itinerary schema stores each journey's generated plan and preferences; run `npx prisma db push` against your development database after pulling schema changes so the profile can save and display journeys.

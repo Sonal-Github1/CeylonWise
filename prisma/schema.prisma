@@ -37,6 +37,7 @@ model Itinerary {
   id             String        @id @default(uuid())
   title          String
   groupType      String        
+  details        Json?
   createdAt      DateTime      @default(now())
 
   userId         String
