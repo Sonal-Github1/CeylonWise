@@ -107,12 +107,20 @@ export default function Home() {
       ? recommendedLocations[selectedLocationIndex] || null
       : null;
 
+  // Previous destination for calculating the selected destination's route.
+  // The first destination starts from the user's Starting Point.
   const previousLocation =
     selectedLocationIndex !== null && selectedLocationIndex > 0
       ? recommendedLocations[selectedLocationIndex - 1]
-      : selectedLocationIndex === 0
-        ? { name: startPoint || 'Starting Point' }
+      : selectedLocationIndex === 0 && startPoint.trim()
+        ? { name: startPoint.trim() }
         : null;
+
+  // Count only the waypoints belonging to the selected AI destination.
+  const selectedWaypointCount =
+    selectedLocation && Array.isArray(selectedLocation.waypoints)
+      ? selectedLocation.waypoints.length
+      : 0;
 
   const buildUserInputsPayload = () => ({
     journeyVibeAndFeedback: {
@@ -259,11 +267,13 @@ export default function Home() {
 
   const totalPerPerson = totalInBase / travellerCount;
 
+  // Correctly round the total minutes before splitting into hours and minutes.
   const formatTravelTime = (minutes: number) => {
-    if (!minutes || minutes <= 0) return '—';
+    if (!Number.isFinite(minutes) || minutes <= 0) return '—';
 
-    const hours = Math.floor(minutes / 60);
-    const remainingMinutes = Math.round(minutes % 60);
+    const totalMinutes = Math.round(minutes);
+    const hours = Math.floor(totalMinutes / 60);
+    const remainingMinutes = totalMinutes % 60;
 
     if (hours === 0) return `${remainingMinutes} min`;
     if (remainingMinutes === 0) return `${hours} hrs`;
@@ -609,14 +619,18 @@ export default function Home() {
                 />
               </div>
 
+              {/* Route metrics */}
               <div className="grid grid-cols-3 gap-4 mt-4 px-2">
+
+                {/* Distance */}
                 <div className="bg-gray-50 p-3 rounded-2xl border border-gray-200 text-center">
                   <span className="text-[10px] text-gray-400 font-bold uppercase block">
                     {selectedLocation ? 'Route Distance' : 'Total Distance'}
                   </span>
+
                   <span className="text-xs sm:text-sm font-serif font-bold text-[#1B3B2B]">
-                    {selectedRouteMetrics
-                      ? selectedRouteMetrics.totalDistanceKm > 0
+                    {selectedLocation
+                      ? selectedRouteMetrics && selectedRouteMetrics.totalDistanceKm > 0
                         ? `${selectedRouteMetrics.totalDistanceKm.toFixed(1)} km`
                         : '—'
                       : metrics.totalDistanceKm > 0
@@ -625,29 +639,33 @@ export default function Home() {
                   </span>
                 </div>
 
+                {/* Travel Time */}
                 <div className="bg-gray-50 p-3 rounded-2xl border border-gray-200 text-center">
                   <span className="text-[10px] text-gray-400 font-bold uppercase block">
                     Est. Travel Time
                   </span>
+
                   <span className="text-xs sm:text-sm font-serif font-bold text-[#1B3B2B]">
-                    {selectedRouteMetrics
-                      ? formatTravelTime(selectedRouteMetrics.estimatedDurationMinutes)
+                    {selectedLocation
+                      ? selectedRouteMetrics
+                        ? formatTravelTime(selectedRouteMetrics.estimatedDurationMinutes)
+                        : '—'
                       : metrics.estimatedDurationHours > 0
                         ? `${metrics.estimatedDurationHours} hrs`
                         : '—'}
                   </span>
                 </div>
 
+                {/* Selected destination waypoint count */}
                 <div className="bg-gray-50 p-3 rounded-2xl border border-gray-200 text-center">
                   <span className="text-[10px] text-gray-400 font-bold uppercase block">
                     {selectedLocation ? 'Destination Waypoints' : 'Waypoints'}
                   </span>
+
                   <span className="text-xs sm:text-sm font-serif font-bold text-[#1B3B2B]">
-                    {selectedRouteMetrics
-                      ? `${selectedRouteMetrics.waypointCount} Stops`
-                      : waypoints.length > 0
-                        ? `${waypoints.length + 2} Stops`
-                        : '—'}
+                    {selectedLocation
+                      ? `${selectedWaypointCount} Stops`
+                      : '—'}
                   </span>
                 </div>
               </div>

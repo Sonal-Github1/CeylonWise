@@ -17,8 +17,6 @@ type RecommendedLocation = {
   category?: string;
   highlights?: WaypointValue[];
   waypoints?: WaypointValue[];
-  attractions?: WaypointValue[];
-  stops?: WaypointValue[];
   day?: number;
   image?: string;
 };
@@ -27,7 +25,7 @@ type MapPoint = {
   name: string;
   lat: number;
   lon: number;
-  type: "destination" | "waypoint" | "starting";
+  type: "destination" | "waypoint";
 };
 
 type RouteMetrics = {
@@ -39,8 +37,8 @@ type RouteMetrics = {
 
 interface InteractiveMapProps {
   startPoint: string;
-  destination: string;
-  waypoints: string[];
+  destination?: string;
+  waypoints?: string[];
   transportMode: "car" | "train" | "bus" | "bike";
   recommendedLocations?: RecommendedLocation[];
   selectedLocation?: RecommendedLocation | null;
@@ -99,11 +97,6 @@ function loadLeaflet(): Promise<void> {
     ) as HTMLScriptElement | null;
 
     if (existingScript) {
-      if (window.L) {
-        resolve();
-        return;
-      }
-
       existingScript.addEventListener("load", () => resolve(), {
         once: true,
       });
@@ -128,19 +121,16 @@ function loadLeaflet(): Promise<void> {
   });
 }
 
+// Use only the AI response's waypoints array.
+// Do not include highlights, attractions or stops.
 function getWaypointNames(
   location: RecommendedLocation | null | undefined
 ): string[] {
-  if (!location) return [];
+  if (!location || !Array.isArray(location.waypoints)) {
+    return [];
+  }
 
-  const values: WaypointValue[] = [
-    ...(Array.isArray(location.waypoints) ? location.waypoints : []),
-    ...(Array.isArray(location.attractions) ? location.attractions : []),
-    ...(Array.isArray(location.stops) ? location.stops : []),
-    ...(Array.isArray(location.highlights) ? location.highlights : []),
-  ];
-
-  const names = values
+  const names = location.waypoints
     .map((item) => {
       if (typeof item === "string") {
         return item.trim();
@@ -159,7 +149,11 @@ function getWaypointNames(
     })
     .filter(Boolean);
 
-  return [...new Set(names)];
+  return Array.from(
+    new Map(
+      names.map((name) => [normalizePlaceName(name), name])
+    ).values()
+  );
 }
 
 async function geocodePlace(
@@ -172,19 +166,30 @@ async function geocodePlace(
       )}`
     );
 
-    if (!response.ok) return null;
+    if (!response.ok) {
+      console.error(
+        `Geocoding failed for "${place}". HTTP ${response.status}`
+      );
+      return null;
+    }
 
     const result = await response.json();
 
     const lat = Number(result.lat);
     const lon = Number(result.lon);
 
-    if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+    if (
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lon) ||
+      (lat === 0 && lon === 0)
+    ) {
+      console.error("Invalid geocoding response:", place, result);
       return null;
     }
 
     return { lat, lon };
-  } catch {
+  } catch (error) {
+    console.error(`Geocoding error for "${place}":`, error);
     return null;
   }
 }
@@ -201,6 +206,11 @@ export default function InteractiveMap({
   const mapRef = useRef<any>(null);
   const layerRef = useRef<any>(null);
 
+  // Cache geocoding results so the same place is not repeatedly requested.
+  const geocodeCache = useRef(
+    new Map<string, Promise<{ lat: number; lon: number } | null>>()
+  );
+
   const [mapReady, setMapReady] = useState(false);
   const [status, setStatus] = useState(
     "Loading free OpenStreetMap…"
@@ -211,7 +221,8 @@ export default function InteractiveMap({
 
   const selectedIndex = recommendedLocations.findIndex(
     (location) =>
-      location.name?.trim() === selectedName
+      normalizePlaceName(location.name || "") ===
+      normalizePlaceName(selectedName)
   );
 
   const previousName =
@@ -219,16 +230,25 @@ export default function InteractiveMap({
     (selectedIndex > 0
       ? recommendedLocations[selectedIndex - 1]?.name?.trim()
       : "") ||
-    startPoint?.trim() ||
+    (selectedIndex === 0 ? startPoint?.trim() : "") ||
     "";
 
   const waypointNames = getWaypointNames(selectedLocation);
-
   const waypointSignature = waypointNames.join("|");
 
   const recommendedSignature = recommendedLocations
     .map((location) => location.name)
     .join("|");
+
+  const getCoordinates = (place: string) => {
+    const key = normalizePlaceName(place);
+
+    if (!geocodeCache.current.has(key)) {
+      geocodeCache.current.set(key, geocodePlace(place));
+    }
+
+    return geocodeCache.current.get(key)!;
+  };
 
   // Initialize Leaflet map.
   useEffect(() => {
@@ -261,7 +281,7 @@ export default function InteractiveMap({
         setMapReady(true);
         setStatus("Map ready. Select an AI recommended destination.");
 
-        setTimeout(() => {
+        window.setTimeout(() => {
           map.invalidateSize();
         }, 200);
       })
@@ -274,9 +294,11 @@ export default function InteractiveMap({
     };
   }, []);
 
-  // Update map pins.
+  // Update map pins and calculate selected route metrics.
   useEffect(() => {
-    if (!mapReady || !mapRef.current) return;
+    if (!mapReady || !mapRef.current || !layerRef.current) {
+      return;
+    }
 
     let cancelled = false;
 
@@ -285,66 +307,41 @@ export default function InteractiveMap({
       const map = mapRef.current;
       const markerLayer = layerRef.current;
 
-      markerLayer?.clearLayers();
+      markerLayer.clearLayers();
       setFailedNames([]);
 
       let pinItems: {
         name: string;
-        type: "destination" | "waypoint" | "starting";
+        type: "destination" | "waypoint";
       }[] = [];
 
       if (selectedLocation && selectedName) {
+        // When a destination is selected, show only its own waypoints.
         const selectedWaypoints = getWaypointNames(selectedLocation);
 
-        const isStartingLocation =
-          Boolean(startPoint?.trim()) &&
-          normalizePlaceName(selectedName) ===
-            normalizePlaceName(startPoint.trim());
-
-        // FIX: If the selected first destination is also the
-        // starting location, include the starting location pin.
-        if (isStartingLocation) {
-          pinItems.push({
-            name: startPoint.trim(),
-            type: "starting",
-          });
-        }
-
         if (selectedWaypoints.length > 0) {
-          selectedWaypoints.forEach((name) => {
-            pinItems.push({
-              name,
-              type: "waypoint",
-            });
-          });
-        } else if (!isStartingLocation) {
-          pinItems.push({
+          pinItems = selectedWaypoints.map((name) => ({
+            name,
+            type: "waypoint" as const,
+          }));
+        } else {
+          // If there are no waypoints, show only the selected destination.
+          pinItems = [{
             name: selectedName,
             type: "destination",
-          });
+          }];
         }
-
-        // Remove duplicate pins.
-        const uniquePins = new Map<string, typeof pinItems[number]>();
-
-        pinItems.forEach((item) => {
-          const key = normalizePlaceName(item.name);
-          if (!uniquePins.has(key)) {
-            uniquePins.set(key, item);
-          }
-        });
-
-        pinItems = Array.from(uniquePins.values());
-
-        setStatus(`Finding places for ${selectedName}…`);
 
         onRouteMetrics?.({
           totalDistanceKm: 0,
           estimatedDurationMinutes: 0,
           waypointCount: selectedWaypoints.length,
+          message: "Calculating route…",
         });
+
+        setStatus(`Finding places for ${selectedName}…`);
       } else {
-        // No destination selected: show all recommendations.
+        // Before selection, show all AI recommended destinations.
         pinItems = recommendedLocations
           .map((location) => location.name?.trim())
           .filter((name): name is string => Boolean(name))
@@ -353,25 +350,29 @@ export default function InteractiveMap({
             type: "destination" as const,
           }));
 
-        const uniquePins = new Map<string, typeof pinItems[number]>();
-
-        pinItems.forEach((item) => {
-          const key = normalizePlaceName(item.name);
-          if (!uniquePins.has(key)) {
-            uniquePins.set(key, item);
-          }
-        });
-
-        pinItems = Array.from(uniquePins.values());
-
-        setStatus("Showing all AI recommended destinations.");
-
         onRouteMetrics?.({
           totalDistanceKm: 0,
           estimatedDurationMinutes: 0,
           waypointCount: 0,
         });
+
+        setStatus("Showing all AI recommended destinations.");
       }
+
+      // Remove duplicate pins.
+      const uniquePins = new Map<
+        string,
+        typeof pinItems[number]
+      >();
+
+      pinItems.forEach((item) => {
+        const key = normalizePlaceName(item.name);
+        if (!uniquePins.has(key)) {
+          uniquePins.set(key, item);
+        }
+      });
+
+      pinItems = Array.from(uniquePins.values());
 
       if (pinItems.length === 0) {
         setStatus("No recommended destinations are available to show.");
@@ -379,16 +380,20 @@ export default function InteractiveMap({
         return;
       }
 
+      // Geocode all visible pins in parallel.
+      const pinResults = await Promise.all(
+        pinItems.map(async (item) => ({
+          item,
+          coordinates: await getCoordinates(item.name),
+        }))
+      );
+
+      if (cancelled) return;
+
       const points: MapPoint[] = [];
       const failures: string[] = [];
 
-      for (const item of pinItems) {
-        if (cancelled) return;
-
-        const coordinates = await geocodePlace(item.name);
-
-        if (cancelled) return;
-
+      pinResults.forEach(({ item, coordinates }) => {
         if (coordinates) {
           points.push({
             name: item.name,
@@ -399,9 +404,7 @@ export default function InteractiveMap({
         } else {
           failures.push(item.name);
         }
-      }
-
-      if (cancelled) return;
+      });
 
       setFailedNames(failures);
 
@@ -434,7 +437,7 @@ export default function InteractiveMap({
         popupAnchor: [0, -30],
       });
 
-      const bounds: any[] = [];
+      const bounds: [number, number][] = [];
 
       points.forEach((point, index) => {
         const marker = L.marker(
@@ -442,13 +445,10 @@ export default function InteractiveMap({
           { icon: redIcon }
         ).addTo(markerLayer);
 
-        let label = "RECOMMENDED DESTINATION";
-
-        if (point.type === "starting") {
-          label = "STARTING LOCATION";
-        } else if (point.type === "waypoint") {
-          label = `WAYPOINT ${index + 1}`;
-        }
+        const label =
+          point.type === "waypoint"
+            ? `WAYPOINT ${index + 1}`
+            : "RECOMMENDED DESTINATION";
 
         marker.bindPopup(`
           <div style="
@@ -514,8 +514,8 @@ export default function InteractiveMap({
         setStatus("Could not locate the places to show on the map.");
       }
 
-      // Calculate distance and time.
-      // No route line is drawn.
+      // Calculate distance and time between previous and selected destinations.
+      // This does not draw a route line on the map.
       if (
         selectedLocation &&
         selectedName &&
@@ -525,84 +525,120 @@ export default function InteractiveMap({
           `Calculating distance and time: ${previousName} → ${selectedName}…`
         );
 
-        const startPointResult = await geocodePlace(previousName);
-        const endPointResult = await geocodePlace(selectedName);
+        const [startCoordinates, endCoordinates] = await Promise.all([
+          getCoordinates(previousName),
+          getCoordinates(selectedName),
+        ]);
 
         if (cancelled) return;
 
-        if (startPointResult && endPointResult) {
-          if (transportMode === "train") {
-            onRouteMetrics?.({
-              totalDistanceKm: 0,
-              estimatedDurationMinutes: 0,
-              waypointCount: waypointNames.length,
-              message:
-                "Train distance and timetable estimates are not available from the current free routing service.",
-            });
-          } else {
-            try {
-              const routingBase =
-                transportMode === "bike"
-                  ? "https://routing.openstreetmap.de/routed-bike/route/v1/driving/"
-                  : "https://router.project-osrm.org/route/v1/driving/";
-
-              const routeUrl =
-                `${routingBase}` +
-                `${startPointResult.lon},${startPointResult.lat};` +
-                `${endPointResult.lon},${endPointResult.lat}` +
-                "?overview=false";
-
-              const routeResponse = await fetch(routeUrl);
-
-              if (!routeResponse.ok) {
-                throw new Error("Route service unavailable.");
-              }
-
-              const routeData = await routeResponse.json();
-
-              if (!routeData.routes || !routeData.routes.length) {
-                throw new Error("No route found.");
-              }
-
-              const route = routeData.routes[0];
-
-              const distanceKm = Number(route.distance) / 1000;
-              const durationMinutes = Number(route.duration) / 60;
-
-              if (cancelled) return;
-
-              onRouteMetrics?.({
-                totalDistanceKm: distanceKm,
-                estimatedDurationMinutes: durationMinutes,
-                waypointCount: waypointNames.length,
-                message:
-                  transportMode === "bus"
-                    ? "Bus travel time is approximated using road routing."
-                    : transportMode === "bike"
-                      ? "Estimated using bicycle routing."
-                      : "Estimated using road routing.",
-              });
-            } catch {
-              if (cancelled) return;
-
-              onRouteMetrics?.({
-                totalDistanceKm: 0,
-                estimatedDurationMinutes: 0,
-                waypointCount: waypointNames.length,
-                message:
-                  "Could not calculate the distance and time. Please try again.",
-              });
-            }
-          }
-        } else {
+        if (!startCoordinates || !endCoordinates) {
           onRouteMetrics?.({
             totalDistanceKm: 0,
             estimatedDurationMinutes: 0,
             waypointCount: waypointNames.length,
             message:
-              "Could not locate the previous or selected destination.",
+              "Could not locate the previous or selected destination. Check the backend geocoding service.",
           });
+          setStatus("Could not locate the route endpoints.");
+          return;
         }
+
+        try {
+          // OSRM provides road estimates. Train mode is therefore shown
+          // as a road-distance reference, not an actual rail timetable.
+          const routingBase =
+            transportMode === "bike"
+              ? "https://routing.openstreetmap.de/routed-bike/route/v1/driving/"
+              : "https://router.project-osrm.org/route/v1/driving/";
+
+          const routeUrl =
+            `${routingBase}` +
+            `${startCoordinates.lon},${startCoordinates.lat};` +
+            `${endCoordinates.lon},${endCoordinates.lat}` +
+            "?overview=false";
+
+          const routeResponse = await fetch(routeUrl);
+
+          if (!routeResponse.ok) {
+            throw new Error(
+              `Routing service returned HTTP ${routeResponse.status}.`
+            );
+          }
+
+          const routeData = await routeResponse.json();
+
+          if (
+            routeData.code !== "Ok" ||
+            !Array.isArray(routeData.routes) ||
+            routeData.routes.length === 0
+          ) {
+            throw new Error(
+              routeData.message || "No route was found."
+            );
+          }
+
+          const route = routeData.routes[0];
+
+          const distanceKm = Number(route.distance) / 1000;
+          const durationMinutes = Number(route.duration) / 60;
+
+          if (
+            !Number.isFinite(distanceKm) ||
+            !Number.isFinite(durationMinutes) ||
+            distanceKm <= 0 ||
+            durationMinutes <= 0
+          ) {
+            throw new Error("The routing service returned invalid metrics.");
+          }
+
+          if (cancelled) return;
+
+          let message = "Estimated using road routing.";
+
+          if (transportMode === "bike") {
+            message = "Estimated using bicycle routing.";
+          } else if (transportMode === "bus") {
+            message = "Bus travel time is approximated using road routing.";
+          } else if (transportMode === "train") {
+            message =
+              "Road-distance reference only. Actual train distance and timetable may differ.";
+          }
+
+          onRouteMetrics?.({
+            totalDistanceKm: distanceKm,
+            estimatedDurationMinutes: durationMinutes,
+            waypointCount: waypointNames.length,
+            message,
+          });
+
+          setStatus(
+            `Route metrics calculated: ${distanceKm.toFixed(1)} km.`
+          );
+        } catch (error) {
+          if (cancelled) return;
+
+          console.error("Route calculation failed:", error);
+
+          onRouteMetrics?.({
+            totalDistanceKm: 0,
+            estimatedDurationMinutes: 0,
+            waypointCount: waypointNames.length,
+            message:
+              error instanceof Error
+                ? error.message
+                : "Could not calculate distance and time. Please try again.",
+          });
+
+          setStatus("Could not calculate distance and time.");
+        }
+      } else if (selectedLocation && !previousName) {
+        onRouteMetrics?.({
+          totalDistanceKm: 0,
+          estimatedDurationMinutes: 0,
+          waypointCount: waypointNames.length,
+          message: "Please enter a starting point to calculate the route.",
+        });
       }
     };
 
@@ -619,6 +655,7 @@ export default function InteractiveMap({
     recommendedSignature,
     transportMode,
     startPoint,
+    selectedLocation,
     onRouteMetrics,
   ]);
 
