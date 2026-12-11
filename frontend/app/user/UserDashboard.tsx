@@ -1,10 +1,19 @@
-// frontend/app/user/page.tsx
 
 "use client";
 
-import { useState } from 'react';
-import Navbar from '../components/Navbar';
-import { MapPin, Calendar, Compass, FileText, Route, Plus, ExternalLink } from 'lucide-react';
+import { useEffect, useState } from "react";
+import type { FormEvent } from "react";
+import Navbar from "../components/Navbar";
+import {
+  MapPin,
+  Calendar,
+  Compass,
+  Route,
+  Plus,
+  ExternalLink,
+  X,
+  Heart,
+} from "lucide-react";
 
 interface UserDashboardProps {
   user: {
@@ -14,224 +23,744 @@ interface UserDashboardProps {
   };
 }
 
-export default function UserDashboardPage({ user: account }: UserDashboardProps) {
-  const [activeTab, setActiveTab] = useState<'trips' | 'routes' | 'notes'>('trips');
+interface SavedItinerary {
+  id: string;
+  title: string;
+  groupType: string;
+  createdAt: string;
+  details: {
+    itinerary?: {
+      title?: string;
+      locations?: any[];
+      days?: any[];
+      [key: string]: any;
+    };
+    preferences?: any;
+  };
+}
+
+interface PreviousTrip {
+  id: string;
+  title: string;
+  route: string | null;
+  summary: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  createdAt: string;
+}
+
+interface FavoriteDestination {
+  id: string;
+  destinationId: string;
+  destination: {
+    id: string;
+    name: string;
+    description: string | null;
+    latitude: number;
+    longitude: number;
+    categoryTags: string[];
+  };
+}
+
+export default function UserDashboardPage({
+  user: account,
+}: UserDashboardProps) {
+  const [activeTab, setActiveTab] = useState<"trips" | "routes" | "favorites">("trips");
+
+  // Saved Routes states
+  const [savedRoutes, setSavedRoutes] = useState<SavedItinerary[]>([]);
+  const [routesLoading, setRoutesLoading] = useState(true);
+  const [routesError, setRoutesError] = useState("");
+
+  // Previous Trips states
+  const [previousTrips, setPreviousTrips] = useState<PreviousTrip[]>([]);
+  const [tripsLoading, setTripsLoading] = useState(true);
+  const [tripsError, setTripsError] = useState("");
+
+  // Favorites states
+  const [favorites, setFavorites] = useState<FavoriteDestination[]>([]);
+  const [favoritesLoading, setFavoritesLoading] = useState(true);
+  const [favoritesError, setFavoritesError] = useState("");
+
+  // Add Trip form states
+  const [showTripForm, setShowTripForm] = useState(false);
+  const [savingTrip, setSavingTrip] = useState(false);
+  const [tripFormError, setTripFormError] = useState("");
+
+  const [tripTitle, setTripTitle] = useState("");
+  const [tripRoute, setTripRoute] = useState("");
+  const [tripSummary, setTripSummary] = useState("");
+  const [tripStartDate, setTripStartDate] = useState("");
+  const [tripEndDate, setTripEndDate] = useState("");
+
+  // Fetch Saved Routes
+  useEffect(() => {
+    async function fetchSavedRoutes() {
+      try {
+        const response = await fetch("/api/itineraries");
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(data.message || "Failed to load saved routes.");
+        }
+
+        setSavedRoutes(data.itineraries || []);
+      } catch (error) {
+        setRoutesError(
+          error instanceof Error
+            ? error.message
+            : "Failed to load saved routes."
+        );
+      } finally {
+        setRoutesLoading(false);
+      }
+    }
+
+    fetchSavedRoutes();
+  }, []);
+
+  // Fetch Previous Trips
+  useEffect(() => {
+    async function fetchPreviousTrips() {
+      try {
+        const response = await fetch("/api/trips");
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(data.message || "Failed to load previous trips.");
+        }
+
+        setPreviousTrips(data.trips || []);
+      } catch (error) {
+        setTripsError(
+          error instanceof Error
+            ? error.message
+            : "Failed to load previous trips."
+        );
+      } finally {
+        setTripsLoading(false);
+      }
+    }
+
+    fetchPreviousTrips();
+  }, []);
+
+  // Fetch Favorites
+  useEffect(() => {
+    async function fetchFavorites() {
+      try {
+        const response = await fetch("/api/favorites");
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(data.error || "Failed to load favorites.");
+        }
+
+        setFavorites(data.favorites || []);
+      } catch (error) {
+        setFavoritesError(
+          error instanceof Error ? error.message : "Failed to load favorites."
+        );
+      } finally {
+        setFavoritesLoading(false);
+      }
+    }
+
+    fetchFavorites();
+  }, []);
+
+  // Add New Previous Trip
+  async function handleAddTrip(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    setTripFormError("");
+    setSavingTrip(true);
+
+    try {
+      const response = await fetch("/api/trips", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          title: tripTitle,
+          route: tripRoute,
+          summary: tripSummary,
+          startDate: tripStartDate || null,
+          endDate: tripEndDate || null,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Failed to save trip.");
+      }
+
+      setPreviousTrips((currentTrips) => [
+        data.trip,
+        ...currentTrips,
+      ]);
+
+      setTripTitle("");
+      setTripRoute("");
+      setTripSummary("");
+      setTripStartDate("");
+      setTripEndDate("");
+      setShowTripForm(false);
+    } catch (error) {
+      setTripFormError(
+        error instanceof Error
+          ? error.message
+          : "Failed to save trip."
+      );
+    } finally {
+      setSavingTrip(false);
+    }
+  }
 
   const user = {
     name: account.name,
     email: account.email,
     joinDate: new Date(account.createdAt).toLocaleDateString(undefined, {
-      month: 'long',
-      year: 'numeric',
+      month: "long",
+      year: "numeric",
     }),
     avatarText: account.name.charAt(0).toUpperCase(),
   };
 
-  // Mock Data for User's Previous Trips, Routes, and Notes
-  const previousTrips = [
-    {
-      id: 1,
-      title: 'Cultural Triangle Expedition',
-      date: 'August 2026',
-      duration: '5 Days',
-      route: 'Colombo → Sigiriya → Kandy → Anuradhapura',
-      summary: 'Explored ancient rock fortresses, sacred temples, and historical ruins with friends.',
-    },
-    {
-      id: 2,
-      title: 'Southern Coastal Escape',
-      date: 'June 2026',
-      duration: '4 Days',
-      route: 'Galle Fort → Mirissa → Yala National Park',
-      summary: 'Enjoyed coastal sunset views, whale watching, and a thrilling safari tour.',
-    },
-  ];
+  function formatTripDate(date: string | null) {
+    if (!date) return "Date not added";
 
-  const savedRoutes = [
-    {
-      id: 1,
-      name: 'Scenic Hill Country Train Route',
-      waypoints: 'Kandy to Ella via Nuwara Eliya',
-      distance: '160 km',
-      estimatedTime: '6.5 Hours',
-    },
-    {
-      id: 2,
-      name: 'Western Province Coastal Cruise',
-      waypoints: 'Negombo to Bentota via Colombo',
-      distance: '95 km',
-      estimatedTime: '2.5 Hours',
-    },
-  ];
+    return new Date(date).toLocaleDateString(undefined, {
+      month: "long",
+      year: "numeric",
+      day: "numeric",
+    });
+  }
 
-  const travelNotes = [
-    {
-      id: 1,
-      title: 'Sigiriya Climb Tips',
-      date: 'Aug 14, 2026',
-      snippet: 'Start early around 6:30 AM to beat the mid-day heat and large tour crowds. Carry at least 1.5L of water.',
-    },
-    {
-      id: 2,
-      title: 'Best Local Eateries in Kandy',
-      date: 'Aug 10, 2026',
-      snippet: 'Try the traditional rice and curry spots near the central market. Look for organic clay pot cooking.',
-    },
-  ];
+  function getTripDuration(
+    startDate: string | null,
+    endDate: string | null
+  ) {
+    if (!startDate || !endDate) return "";
+
+    const start = new Date(startDate);
+    const end = new Date(endDate);
+
+    const difference = Math.round(
+      (end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)
+    );
+
+    if (difference < 0) return "Invalid dates";
+
+    return `${difference + 1} Days`;
+  }
+
+  function getTripSummary(summary: string | null) {
+  if (!summary) return "";
+
+  try {
+    const parsed = JSON.parse(summary);
+
+    if (typeof parsed === "object" && parsed !== null) {
+      return parsed.summary || "No trip summary available.";
+    }
+
+    return summary;
+  } catch {
+    return summary;
+  }
+}
 
   return (
     <main className="min-h-screen text-[#2A211C] relative bg-[#FBF9F5] flex flex-col">
       <Navbar />
 
-      {/* Main Container with pt-44 to clear fixed navbar */}
       <div className="relative z-10 flex-1 max-w-5xl mx-auto w-full px-6 pt-44 pb-16">
-        
-        {/* Profile Banner Card */}
+
+        {/* Profile Banner */}
         <div className="bg-white rounded-3xl p-8 shadow-xl border border-amber-900/10 mb-8 flex flex-col sm:flex-row items-center sm:items-start gap-6">
           <div className="w-24 h-24 rounded-full bg-[#1B3B2B] text-white flex items-center justify-center text-2xl font-serif font-bold shadow-md shrink-0">
             {user.avatarText}
           </div>
+
           <div className="flex-1 text-center sm:text-left">
             <h1 className="text-2xl sm:text-3xl font-serif font-bold text-[#1B3B2B] mb-1">
               {user.name}
             </h1>
+
             <p className="text-sm text-gray-600 font-medium mb-3 flex items-center justify-center sm:justify-start gap-1.5">
-              <MapPin className="w-4 h-4 text-[#C29B38]" /> {user.email}
+              <MapPin className="w-4 h-4 text-[#C29B38]" />
+              {user.email}
             </p>
+
             <div className="flex items-center justify-center sm:justify-start gap-4 text-xs font-semibold text-gray-500">
               <span className="flex items-center gap-1 bg-gray-50 px-3 py-1.5 rounded-full border border-gray-200">
-                <Calendar className="w-3.5 h-3.5 text-[#C29B38]" /> Member since {user.joinDate}
+                <Calendar className="w-3.5 h-3.5 text-[#C29B38]" />
+                Member since {user.joinDate}
               </span>
             </div>
           </div>
         </div>
 
-        {/* Dashboard Navigation Tabs */}
+        {/* Dashboard Tabs */}
         <div className="flex border-b border-amber-900/10 mb-8 space-x-8">
           <button
-            onClick={() => setActiveTab('trips')}
+            onClick={() => setActiveTab("trips")}
             className={`pb-3 text-sm font-bold transition flex items-center gap-2 border-b-2 ${
-              activeTab === 'trips'
-                ? 'border-[#C29B38] text-[#1B3B2B]'
-                : 'border-transparent text-gray-400 hover:text-gray-700'
+              activeTab === "trips"
+                ? "border-[#C29B38] text-[#1B3B2B]"
+                : "border-transparent text-gray-400 hover:text-gray-700"
             }`}
           >
-            <Compass className="w-4 h-4" /> Previous Trips
+            <Compass className="w-4 h-4" />
+            Previous Trips
           </button>
+
           <button
-            onClick={() => setActiveTab('routes')}
+            onClick={() => setActiveTab("routes")}
             className={`pb-3 text-sm font-bold transition flex items-center gap-2 border-b-2 ${
-              activeTab === 'routes'
-                ? 'border-[#C29B38] text-[#1B3B2B]'
-                : 'border-transparent text-gray-400 hover:text-gray-700'
+              activeTab === "routes"
+                ? "border-[#C29B38] text-[#1B3B2B]"
+                : "border-transparent text-gray-400 hover:text-gray-700"
             }`}
           >
-            <Route className="w-4 h-4" /> Saved Routes
+            <Route className="w-4 h-4" />
+            Saved Routes
           </button>
+
           <button
-            onClick={() => setActiveTab('notes')}
+            onClick={() => setActiveTab("favorites")}
             className={`pb-3 text-sm font-bold transition flex items-center gap-2 border-b-2 ${
-              activeTab === 'notes'
-                ? 'border-[#C29B38] text-[#1B3B2B]'
-                : 'border-transparent text-gray-400 hover:text-gray-700'
+              activeTab === "favorites"
+                ? "border-[#C29B38] text-[#1B3B2B]"
+                : "border-transparent text-gray-400 hover:text-gray-700"
             }`}
           >
-            <FileText className="w-4 h-4" /> Travel Notes
+            <Heart className="w-4 h-4" />
+            Favorites
           </button>
         </div>
 
-        {/* Tab Content Display */}
         <div className="space-y-4">
-          
-          {/* Previous Trips Tab */}
-          {activeTab === 'trips' && (
+
+          {/* Previous Trips */}
+          {activeTab === "trips" && (
             <div className="space-y-4">
+
               <div className="flex justify-between items-center mb-2">
-                <h3 className="font-serif font-bold text-xl text-[#1B3B2B]">Travel History</h3>
-                <button className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#C29B38] text-white text-xs font-semibold hover:bg-[#A9832A] transition shadow-sm">
-                  <Plus className="w-3.5 h-3.5" /> Log New Trip
+                <h3 className="font-serif font-bold text-xl text-[#1B3B2B]">
+                  Travel History
+                </h3>
+
+                <button
+                  onClick={() => {
+                    setShowTripForm(!showTripForm);
+                    setTripFormError("");
+                  }}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#C29B38] text-white text-xs font-semibold hover:bg-[#A9832A] transition shadow-sm"
+                >
+                  {showTripForm ? (
+                    <X className="w-3.5 h-3.5" />
+                  ) : (
+                    <Plus className="w-3.5 h-3.5" />
+                  )}
+                  {showTripForm ? "Cancel" : "Log New Trip"}
                 </button>
               </div>
 
-              {previousTrips.map((trip) => (
-                <div key={trip.id} className="bg-white rounded-2xl p-6 shadow-md border border-amber-900/10 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-3">
-                      <h4 className="font-serif font-bold text-base text-[#1B3B2B]">{trip.title}</h4>
-                      <span className="text-[10px] bg-amber-100 text-amber-800 font-bold px-2.5 py-0.5 rounded-full">{trip.duration}</span>
-                    </div>
-                    <p className="text-xs text-[#C29B38] font-semibold flex items-center gap-1">
-                      <Route className="w-3.5 h-3.5" /> {trip.route}
-                    </p>
-                    <p className="text-xs text-gray-600 font-medium">{trip.summary}</p>
+              {/* Add Trip Form */}
+              {showTripForm && (
+                <form
+                  onSubmit={handleAddTrip}
+                  className="bg-white rounded-2xl p-6 shadow-md border border-amber-900/10 space-y-4"
+                >
+                  <h4 className="font-serif font-bold text-lg text-[#1B3B2B]">
+                    Add Your Previous Trip
+                  </h4>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-600 mb-1.5">
+                      Trip Title *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={tripTitle}
+                      onChange={(e) => setTripTitle(e.target.value)}
+                      placeholder="e.g. Ella Adventure"
+                      className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm outline-none focus:border-[#C29B38]"
+                    />
                   </div>
-                  <div className="text-right shrink-0">
-                    <span className="text-xs text-gray-400 block mb-2">{trip.date}</span>
-                    <button className="px-3 py-1.5 rounded-lg bg-gray-50 border border-gray-200 text-gray-700 text-xs font-semibold hover:bg-gray-100 transition">
-                      View Details
+
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-600 mb-1.5">
+                      Travel Route
+                    </label>
+                    <input
+                      type="text"
+                      value={tripRoute}
+                      onChange={(e) => setTripRoute(e.target.value)}
+                      placeholder="e.g. Colombo → Kandy → Ella"
+                      className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm outline-none focus:border-[#C29B38]"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-600 mb-1.5">
+                        Start Date
+                      </label>
+                      <input
+                        type="date"
+                        value={tripStartDate}
+                        onChange={(e) => setTripStartDate(e.target.value)}
+                        className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm outline-none focus:border-[#C29B38]"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-600 mb-1.5">
+                        End Date
+                      </label>
+                      <input
+                        type="date"
+                        min={tripStartDate || undefined}
+                        value={tripEndDate}
+                        onChange={(e) => setTripEndDate(e.target.value)}
+                        className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm outline-none focus:border-[#C29B38]"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-600 mb-1.5">
+                      Trip Summary
+                    </label>
+                    <textarea
+                      value={tripSummary}
+                      onChange={(e) => setTripSummary(e.target.value)}
+                      rows={3}
+                      placeholder="Write a short description about your trip..."
+                      className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm outline-none focus:border-[#C29B38] resize-none"
+                    />
+                  </div>
+
+                  {tripFormError && (
+                    <p className="text-sm text-red-600">
+                      {tripFormError}
+                    </p>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={savingTrip}
+                    className="px-5 py-2.5 rounded-xl bg-[#1B3B2B] text-white text-sm font-semibold hover:bg-[#284C39] transition disabled:opacity-50"
+                  >
+                    {savingTrip ? "Saving Trip..." : "Save Trip"}
+                  </button>
+                </form>
+              )}
+
+              {/* Loading */}
+              {tripsLoading && (
+                <div className="bg-white rounded-2xl p-6 shadow-md border border-amber-900/10 text-sm text-gray-500">
+                  Loading your previous trips...
+                </div>
+              )}
+
+              {/* Error */}
+              {!tripsLoading && tripsError && (
+                <div className="bg-white rounded-2xl p-6 shadow-md border border-red-200 text-sm text-red-600">
+                  {tripsError}
+                </div>
+              )}
+
+              {/* Empty State */}
+              {!tripsLoading &&
+                !tripsError &&
+                previousTrips.length === 0 && (
+                  <div className="bg-white rounded-2xl p-8 shadow-md border border-amber-900/10 text-center">
+                    <Compass className="w-10 h-10 text-[#C29B38] mx-auto mb-3" />
+
+                    <h4 className="font-serif font-bold text-base text-[#1B3B2B] mb-2">
+                      No Previous Trips Yet
+                    </h4>
+
+                    <p className="text-xs text-gray-500 mb-4">
+                      Add your completed trips to build your travel history.
+                    </p>
+
+                    <button
+                      onClick={() => setShowTripForm(true)}
+                      className="px-4 py-2 rounded-xl bg-[#C29B38] text-white text-xs font-semibold hover:bg-[#A9832A] transition"
+                    >
+                      Add Your First Trip
                     </button>
                   </div>
-                </div>
-              ))}
+                )}
+
+              {/* Previous Trip Cards */}
+              {!tripsLoading &&
+                !tripsError &&
+                previousTrips.map((trip) => (
+                  <div
+                    key={trip.id}
+                    className="bg-white rounded-2xl p-6 shadow-md border border-amber-900/10 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-3 flex-wrap">
+                        <h4 className="font-serif font-bold text-base text-[#1B3B2B]">
+                          {trip.title}
+                        </h4>
+
+                       {trip.startDate && trip.endDate && (
+  <span className="text-[10px] bg-amber-100 text-amber-800 font-bold px-2.5 py-0.5 rounded-full">
+    {getTripDuration(trip.startDate, trip.endDate)}
+  </span>
+)}
+                      </div>
+
+                      {trip.route && (
+                        <p className="text-xs text-[#C29B38] font-semibold flex items-center gap-1">
+                          <Route className="w-3.5 h-3.5" />
+                          {trip.route}
+                        </p>
+                      )}
+
+                      {trip.summary && (
+                        <p className="text-xs text-gray-600 font-medium">
+                          {getTripSummary(trip.summary)}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="text-right shrink-0">
+                      {trip.startDate && (
+  <span className="text-xs text-gray-400 block mb-2">
+    {formatTripDate(trip.startDate)}
+  </span>
+)}
+
+                      {trip.endDate && (
+                        <span className="text-[11px] text-gray-400 block mb-2">
+                          Until {formatTripDate(trip.endDate)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
             </div>
           )}
 
-          {/* Saved Routes Tab */}
-          {activeTab === 'routes' && (
+          {/* Saved Routes */}
+          {activeTab === "routes" && (
             <div className="space-y-4">
               <div className="flex justify-between items-center mb-2">
-                <h3 className="font-serif font-bold text-xl text-[#1B3B2B]">Saved Itinerary Routes</h3>
-                <button className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#C29B38] text-white text-xs font-semibold hover:bg-[#A9832A] transition shadow-sm">
-                  <Plus className="w-3.5 h-3.5" /> Add Route
+                <h3 className="font-serif font-bold text-xl text-[#1B3B2B]">
+                  Saved Itinerary Routes
+                </h3>
+
+                <button
+                  onClick={() => (window.location.href = "/")}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#C29B38] text-white text-xs font-semibold hover:bg-[#A9832A] transition shadow-sm"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Add Route
                 </button>
               </div>
 
-              {savedRoutes.map((route) => (
-                <div key={route.id} className="bg-white rounded-2xl p-6 shadow-md border border-amber-900/10 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-                  <div className="space-y-1">
-                    <h4 className="font-serif font-bold text-base text-[#1B3B2B]">{route.name}</h4>
-                    <p className="text-xs text-gray-600 font-medium flex items-center gap-1">
-                      <MapPin className="w-3.5 h-3.5 text-[#C29B38]" /> {route.waypoints}
+              {routesLoading && (
+                <div className="bg-white rounded-2xl p-6 shadow-md border border-amber-900/10 text-sm text-gray-500">
+                  Loading your saved routes...
+                </div>
+              )}
+
+              {!routesLoading && routesError && (
+                <div className="bg-white rounded-2xl p-6 shadow-md border border-red-200 text-sm text-red-600">
+                  {routesError}
+                </div>
+              )}
+
+              {!routesLoading &&
+                !routesError &&
+                savedRoutes.length === 0 && (
+                  <div className="bg-white rounded-2xl p-8 shadow-md border border-amber-900/10 text-center">
+                    <Route className="w-10 h-10 text-[#C29B38] mx-auto mb-3" />
+
+                    <h4 className="font-serif font-bold text-base text-[#1B3B2B] mb-2">
+                      No Saved Routes Yet
+                    </h4>
+
+                    <p className="text-xs text-gray-500 mb-4">
+                      Generate an itinerary and save it to see it here.
                     </p>
-                  </div>
-                  <div className="flex items-center gap-4">
-                    <div className="text-right">
-                      <span className="text-xs font-bold text-[#1B3B2B] block">{route.distance}</span>
-                      <span className="text-[11px] text-gray-400">{route.estimatedTime}</span>
-                    </div>
-                    <button className="p-2 rounded-xl bg-gray-50 border border-gray-200 text-gray-700 hover:bg-gray-100 transition">
-                      <ExternalLink className="w-4 h-4" />
+
+                    <button
+                      onClick={() => (window.location.href = "/")}
+                      className="px-4 py-2 rounded-xl bg-[#C29B38] text-white text-xs font-semibold hover:bg-[#A9832A] transition"
+                    >
+                      Create Itinerary
                     </button>
                   </div>
-                </div>
-              ))}
+                )}
+
+              {!routesLoading &&
+                !routesError &&
+                savedRoutes.map((route) => {
+                  const itinerary = route.details?.itinerary;
+
+                  const locations = Array.isArray(itinerary?.locations)
+                    ? itinerary.locations
+                    : [];
+
+                  const routeNames = locations
+                    .map((location: any) =>
+                      typeof location === "string"
+                        ? location
+                        : location?.name ||
+                          location?.place ||
+                          location?.title
+                    )
+                    .filter(Boolean);
+
+                  const savedDate = new Date(
+                    route.createdAt
+                  ).toLocaleDateString(undefined, {
+                    day: "numeric",
+                    month: "short",
+                    year: "numeric",
+                  });
+
+                  return (
+                    <div
+                      key={route.id}
+                      className="bg-white rounded-2xl p-6 shadow-md border border-amber-900/10 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4"
+                    >
+                      <div className="space-y-1">
+                        <h4 className="font-serif font-bold text-base text-[#1B3B2B]">
+                          {route.title}
+                        </h4>
+
+                        <p className="text-xs text-gray-600 font-medium flex items-center gap-1">
+                          <MapPin className="w-3.5 h-3.5 text-[#C29B38]" />
+                          {routeNames.length > 0
+                            ? routeNames.join(" → ")
+                            : route.groupType}
+                        </p>
+
+                        <p className="text-[11px] text-gray-400">
+                          Saved on {savedDate}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-4">
+                        <div className="text-right">
+                          <span className="text-xs font-bold text-[#1B3B2B] block">
+                            {route.groupType}
+                          </span>
+
+                          <span className="text-[11px] text-gray-400">
+                            {Array.isArray(itinerary?.days)
+                              ? `${itinerary.days.length} Days`
+                              : "Saved Itinerary"}
+                          </span>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            sessionStorage.setItem(
+                              "ceylonwise_selected_itinerary",
+                              JSON.stringify(route)
+                            );
+                            window.location.href = "/";
+                          }}
+                          title="Open itinerary"
+                          className="p-2 rounded-xl bg-gray-50 border border-gray-200 text-gray-700 hover:bg-gray-100 transition"
+                        >
+                          <ExternalLink className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
             </div>
           )}
 
-          {/* Travel Notes Tab */}
-          {activeTab === 'notes' && (
+          {/* Favorites */}
+          {activeTab === "favorites" && (
             <div className="space-y-4">
-              <div className="flex justify-between items-center mb-2">
-                <h3 className="font-serif font-bold text-xl text-[#1B3B2B]">Personal Journal & Notes</h3>
-                <button className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#C29B38] text-white text-xs font-semibold hover:bg-[#A9832A] transition shadow-sm">
-                  <Plus className="w-3.5 h-3.5" /> New Note
-                </button>
-              </div>
+              <h3 className="font-serif font-bold text-xl text-[#1B3B2B]">
+                My Favorite Destinations
+              </h3>
 
-              {travelNotes.map((note) => (
-                <div key={note.id} className="bg-white rounded-2xl p-6 shadow-md border border-amber-900/10 space-y-2">
-                  <div className="flex justify-between items-center">
-                    <h4 className="font-serif font-bold text-base text-[#1B3B2B]">{note.title}</h4>
-                    <span className="text-xs text-gray-400 font-medium">{note.date}</span>
-                  </div>
-                  <p className="text-xs text-gray-600 font-medium leading-relaxed">{note.snippet}</p>
+              {favoritesLoading && (
+                <p className="text-sm text-gray-500">
+                  Loading favorites...
+                </p>
+              )}
+
+              {!favoritesLoading && favoritesError && (
+                <div className="bg-white rounded-2xl p-6 shadow-md border border-red-200 text-sm text-red-600">
+                  {favoritesError}
                 </div>
-              ))}
+              )}
+
+              {!favoritesLoading &&
+                !favoritesError &&
+                favorites.length === 0 && (
+                  <div className="bg-white rounded-2xl p-8 shadow-md border border-amber-900/10 text-center">
+                    <Heart className="w-10 h-10 text-[#C29B38] mx-auto mb-3" />
+
+                    <h4 className="font-serif font-bold text-base text-[#1B3B2B] mb-2">
+                      No Favorite Destinations Yet
+                    </h4>
+
+                    <p className="text-xs text-gray-500 mb-4">
+                      Your favorite AI-recommended destinations will appear here.
+                    </p>
+
+                    <button
+                      onClick={() => (window.location.href = "/")}
+                      className="px-4 py-2 rounded-xl bg-[#C29B38] text-white text-xs font-semibold hover:bg-[#A9832A] transition"
+                    >
+                      Explore Destinations
+                    </button>
+                  </div>
+                )}
+
+              {!favoritesLoading &&
+                !favoritesError &&
+                favorites.map((favorite) => (
+                  <div
+                    key={favorite.id}
+                    className="bg-white rounded-2xl p-6 shadow-md border border-amber-900/10 flex items-center justify-between gap-4"
+                  >
+                    <div className="space-y-1">
+                      <h4 className="font-serif font-bold text-base text-[#1B3B2B]">
+                        {favorite.destination.name}
+                      </h4>
+
+                      {favorite.destination.description && (
+                        <p className="text-xs text-gray-600">
+                          {favorite.destination.description}
+                        </p>
+                      )}
+
+                      <p className="text-[11px] text-gray-400">
+                        {favorite.destination.categoryTags.join(", ")}
+                      </p>
+                    </div>
+
+                    <Heart className="w-5 h-5 text-[#C29B38] fill-[#C29B38] shrink-0" />
+                  </div>
+                ))}
             </div>
           )}
 
         </div>
-
       </div>
     </main>
   );

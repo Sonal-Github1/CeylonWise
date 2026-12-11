@@ -12,16 +12,17 @@ model User {
   name           String
   email          String        @unique
   passwordHash   String
-  travelStyle    String?       // Solo, Friends, Family
+  travelStyle    String?
   createdAt      DateTime      @default(now())
 
-  favorites      Destination[] @relation("UserFavorites")
   itineraries    Itinerary[]
+  previousTrips  PreviousTrip[]
+  favorites Favorite[]
 }
 
 model Destination {
   id             String        @id @default(uuid())
-  name           String
+  name           String        @unique
   description    String?
   latitude       Float         
   longitude      Float
@@ -29,14 +30,15 @@ model Destination {
   budgetLevel    Int           
   bestSeason     String        
 
-  favoritedBy    User[]        @relation("UserFavorites")
+  favorites Favorite[]
   itineraryStops ItineraryStop[]
 }
 
 model Itinerary {
   id             String        @id @default(uuid())
-  title          String
-  groupType      String        
+    title          String
+  groupType      String
+  details        Json
   createdAt      DateTime      @default(now())
 
   userId         String
@@ -53,4 +55,32 @@ model ItineraryStop {
   itinerary      Itinerary     @relation(fields: [itineraryId], references: [id], onDelete: Cascade)
   destinationId  String
   destination    Destination   @relation(fields: [destinationId], references: [id])
+}
+
+model PreviousTrip {
+  id          String   @id @default(uuid())
+  title       String
+  route       String?
+  summary     String?
+  startDate   DateTime?
+  endDate     DateTime?
+  createdAt   DateTime @default(now())
+
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Favorite {
+  id            String      @id @default(uuid())
+  createdAt     DateTime    @default(now())
+
+  userId        String
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  destinationId String
+  destination   Destination @relation(fields: [destinationId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, destinationId])
+  @@index([userId])
+  @@index([destinationId])
 }
