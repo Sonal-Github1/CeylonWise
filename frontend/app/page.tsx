@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import type { FormEvent } from 'react';
 import Navbar from './components/Navbar';
 import {
@@ -18,9 +18,34 @@ type RouteMetrics = {
 };
 
 export default function Home() {
+    const [favoriteNames, setFavoriteNames] = useState<string[]>([]);
+
+  useEffect(() => {
+    async function loadFavorites() {
+      try {
+        const response = await fetch("/api/favorites");
+
+        if (!response.ok) return;
+
+        const data = await response.json();
+
+        setFavoriteNames(
+          (data.favorites || []).map(
+            (favorite: any) => favorite.destination.name
+          )
+        );
+      } catch (error) {
+        console.error("Failed to load favorites:", error);
+      }
+    }
+
+    loadFavorites();
+  }, []);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [itinerary, setItinerary] = useState<any>(null);
+  const [savingItinerary, setSavingItinerary] = useState(false);
+  const [saveMessage, setSaveMessage] = useState("");
 
   const [baseCurrency, setBaseCurrency] = useState('USD');
   const [items, setItems] = useState<any[]>([]);
@@ -102,9 +127,9 @@ export default function Home() {
     selectedLocationIndex !== null
       ? recommendedLocations[selectedLocationIndex] || null
       : null;
+      const [savingTrip, setSavingTrip] = useState(false);
+      const [tripSaveMessage, setTripSaveMessage] = useState("");
 
-  // Previous destination for calculating the selected destination's route.
-  // The first destination starts from the user's Starting Point.
   const previousLocation =
     selectedLocationIndex !== null && selectedLocationIndex > 0
       ? recommendedLocations[selectedLocationIndex - 1]
@@ -112,7 +137,6 @@ export default function Home() {
         ? { name: startPoint.trim() }
         : null;
 
-  // Count only the waypoints belonging to the selected AI destination.
   const selectedWaypointCount =
     selectedLocation && Array.isArray(selectedLocation.waypoints)
       ? selectedLocation.waypoints.length
@@ -140,6 +164,61 @@ export default function Home() {
     },
     timestamp: new Date().toISOString(),
   });
+
+  // Add AI recommended destination to Favorites
+  const handleAddFavorite = async (place: any) => {
+    try {
+      const response = await fetch("/api/destinations");
+
+      if (!response.ok) {
+        throw new Error("Could not load destinations");
+      }
+
+      const destinations = await response.json();
+
+      const savedDestination = destinations.find(
+        (item: any) => item.name === place.name
+      );
+
+      if (!savedDestination) {
+        alert("Destination not found. Please generate the itinerary again.");
+        return;
+      }
+
+      const saveResponse = await fetch("/api/favorites", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          destinationId: savedDestination.id,
+        }),
+      });
+
+      if (saveResponse.status === 401) {
+        alert("Please login to add favorites.");
+        return;
+      }
+
+      if (!saveResponse.ok) {
+        const errorData = await saveResponse.json().catch(() => ({}));
+        throw new Error(errorData.message || "Failed to save favorite");
+      }
+
+      setFavoriteNames((previous) =>
+  previous.includes(place.name)
+    ? previous
+    : [...previous, place.name]
+);
+    } catch (error) {
+      console.error("Favorite error:", error);
+      alert(
+        error instanceof Error
+          ? error.message
+          : "Could not save favorite. Please try again."
+      );
+    }
+  };
 
   const handleGenerate = async () => {
     setLoading(true);
@@ -181,6 +260,23 @@ export default function Home() {
 
       setItinerary(resultObj);
 
+      const destinationResponse = await fetch("/api/destinations", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          locations: resultObj.locations,
+        }),
+      });
+
+      if (!destinationResponse.ok) {
+        console.error(
+          "Failed to save AI destinations:",
+          await destinationResponse.text()
+        );
+      }
+
       const receivedItems = Array.isArray(resultObj.cost_items)
         ? resultObj.cost_items
         : Array.isArray(data.cost_items)
@@ -213,6 +309,100 @@ export default function Home() {
     }
   };
 
+  const handleSaveItinerary = async () => {
+    if (!itinerary || savingItinerary) return;
+
+    setSavingItinerary(true);
+    setSaveMessage("");
+
+    try {
+      const response = await fetch("/api/itineraries", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          itinerary,
+          preferences: buildUserInputsPayload(),
+        }),
+      });
+
+      const data = await response.json();
+
+      if (response.status === 401) {
+        setSaveMessage("Please log in to save your itinerary.");
+        return;
+      }
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Failed to save itinerary.");
+      }
+
+      setSaveMessage("Itinerary saved successfully!");
+    } catch (error) {
+      console.error("Failed to save itinerary:", error);
+
+      setSaveMessage(
+        error instanceof Error
+          ? error.message
+          : "Could not save itinerary. Please try again."
+      );
+    } finally {
+      setSavingItinerary(false);
+    }
+  };
+
+ 
+const handleConfirmSaveTrip = async () => {
+  if (!itinerary || savingTrip) return;
+
+  setSavingTrip(true);
+  setTripSaveMessage("");
+
+  try {
+    const response = await fetch("/api/trips", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        title: itinerary.title || "Confirmed Trip",
+        route: [
+  startPoint || "Starting Point",
+  ...recommendedLocations
+    .map((place: any) => place.name)
+    .filter((name: string, index: number) =>
+  name &&
+  !(index === 0 && name.trim().toLowerCase() === startPoint.trim().toLowerCase())
+),
+].join(" → "),
+        summary: JSON.stringify(itinerary),
+      }),
+    });
+
+    const data = await response.json();
+
+    if (response.status === 401) {
+      setTripSaveMessage("Please log in to confirm your trip.");
+      return;
+    }
+
+    if (!response.ok || !data.success) {
+      throw new Error(data.message || "Failed to save trip.");
+    }
+
+    setTripSaveMessage("Trip confirmed and saved successfully!");
+  } catch (error) {
+    console.error("Trip save error:", error);
+    setTripSaveMessage(
+      error instanceof Error ? error.message : "Could not save trip."
+    );
+  } finally {
+    setSavingTrip(false);
+  }
+};
+
+
   const handleAddWaypoint = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
 
@@ -243,7 +433,6 @@ export default function Home() {
 
   const totalPerPerson = totalInBase / travellerCount;
 
-  // Correctly round the total minutes before splitting into hours and minutes.
   const formatTravelTime = (minutes: number) => {
     if (!Number.isFinite(minutes) || minutes <= 0) return '—';
 
@@ -577,10 +766,7 @@ export default function Home() {
                 />
               </div>
 
-              {/* Route metrics */}
               <div className="grid grid-cols-3 gap-4 mt-4 px-2">
-
-                {/* Distance */}
                 <div className="bg-gray-50 p-3 rounded-2xl border border-gray-200 text-center">
                   <span className="text-[10px] text-gray-400 font-bold uppercase block">
                     {selectedLocation ? 'Route Distance' : 'Total Distance'}
@@ -597,7 +783,6 @@ export default function Home() {
                   </span>
                 </div>
 
-                {/* Travel Time */}
                 <div className="bg-gray-50 p-3 rounded-2xl border border-gray-200 text-center">
                   <span className="text-[10px] text-gray-400 font-bold uppercase block">
                     Est. Travel Time
@@ -614,7 +799,6 @@ export default function Home() {
                   </span>
                 </div>
 
-                {/* Selected destination waypoint count */}
                 <div className="bg-gray-50 p-3 rounded-2xl border border-gray-200 text-center">
                   <span className="text-[10px] text-gray-400 font-bold uppercase block">
                     {selectedLocation ? 'Destination Waypoints' : 'Waypoints'}
@@ -641,23 +825,59 @@ export default function Home() {
 
       <div className="max-w-7xl mx-auto px-6 mt-12 relative">
         <div className={`bg-white rounded-3xl p-8 shadow-xl border border-amber-900/15 space-y-8 transition-all duration-500 relative overflow-hidden ${!itinerary ? 'blur-md select-none pointer-events-none opacity-90' : 'blur-none opacity-100'}`}>
+
           <div className="flex flex-col md:flex-row md:items-center justify-between border-b border-gray-100 pb-6 gap-4">
             <div>
               <span className="text-xs font-bold uppercase tracking-widest text-[#C29B38] flex items-center gap-1.5 mb-1">
                 <Sparkles className="w-3.5 h-3.5" /> AI Generated Blueprint
               </span>
+
               <h3 className="text-2xl sm:text-3xl font-serif font-bold text-[#1B3B2B]">
                 {itinerary?.title || `${durationDays} ${travelType} Experience`}
               </h3>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
+              <button
+                type="button"
+                onClick={handleSaveItinerary}
+                disabled={savingItinerary || !itinerary}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#1B3B2B] px-5 py-3 text-sm font-bold text-white shadow-md transition hover:bg-[#28523D] disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {savingItinerary ? "Saving..." : "Save Itinerary"}
+              </button>
+
+              <button
+  type="button"
+  onClick={handleConfirmSaveTrip}
+ disabled={savingTrip || !itinerary}
+  className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#C29B38] px-5 py-3 text-sm font-bold text-[#1B3B2B] shadow-md transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+>
+  {savingTrip ? "Confirming..." : "Confirm & Save Trip"}
+</button>
+
+{tripSaveMessage && (
+  <p className="text-xs font-semibold text-[#1B3B2B]" role="status">
+    {tripSaveMessage}
+  </p>
+)}
+
+              {saveMessage && (
+                <p className="text-xs font-semibold text-[#1B3B2B]" role="status">
+                  {saveMessage}
+                </p>
+              )}
             </div>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
             <div className="lg:col-span-7 space-y-6">
+
               <div>
                 <h4 className="text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">
                   Trip Overview & Insights
                 </h4>
+
                 <p className="text-sm text-gray-700 leading-relaxed font-medium">
                   {itinerary?.summary || `A tailored ${durationDays.toLowerCase()} itinerary starting from ${startPoint} and heading towards ${destination}, designed specifically for a ${groupCategory.toLowerCase()} under a ${budgetLevel.toLowerCase()} preference.`}
                 </p>
@@ -678,8 +898,9 @@ export default function Home() {
                       const isSelected = selectedLocationIndex === index;
 
                       return (
-                        <button
-                          type="button"
+                        <div
+                          role="button"
+                          tabIndex={0}
                           key={`${place.name || "place"}-${index}`}
                           onClick={() => {
                             setSelectedLocationIndex(index);
@@ -700,10 +921,44 @@ export default function Home() {
                               {index + 1}
                             </span>
 
-                            <div className="min-w-0">
-                              <p className="text-sm font-bold text-[#1B3B2B]">
-                                {place.name}
-                              </p>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center justify-between gap-3 w-full">
+                                <p className="text-base font-bold text-[#1B3B2B]">
+                                  {place.name}
+                                </p>
+
+<button
+  type="button"
+  onClick={(e) => {
+    e.stopPropagation();
+
+    if (!favoriteNames.includes(place.name)) {
+      void handleAddFavorite(place);
+    }
+  }}
+  disabled={favoriteNames.includes(place.name)}
+  className={`shrink-0 flex items-center gap-1 p-1 transition-transform ${
+    favoriteNames.includes(place.name)
+      ? "text-red-600 cursor-default"
+      : "text-red-500 hover:scale-110 cursor-pointer"
+  }`}
+  aria-label={
+    favoriteNames.includes(place.name)
+      ? `${place.name} saved`
+      : `Add ${place.name} to favorites`
+  }
+  title={
+    favoriteNames.includes(place.name)
+      ? "Saved"
+      : "Add to Favorites"
+  }
+>
+  <span className="text-4xl leading-none">
+    {favoriteNames.includes(place.name) ? "♥" : "♡"}
+  </span>
+
+</button>                              
+</div>
 
                               <p className="mt-1 text-[10px] font-semibold text-[#A17B25]">
                                 {place.category || "Recommended destination"}
@@ -729,7 +984,7 @@ export default function Home() {
                               </span>
                             </div>
                           </div>
-                        </button>
+                        </div>
                       );
                     })}
                   </div>
