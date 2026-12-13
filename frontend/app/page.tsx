@@ -27,6 +27,15 @@ type HomeWeather = {
   date: string | null;
 };
 
+type PresetBudgetTier = "Budget-Friendly" | "Moderate" | "Luxury";
+type PresetTransportMode = "car" | "train" | "bus" | "bike";
+type BudgetItem = {
+  id: string;
+  name: string;
+  cost: number;
+  days: number;
+};
+
 const TRAVEL_STYLES = [
   'Cultural & Heritage',
   'Wildlife & Nature',
@@ -34,6 +43,8 @@ const TRAVEL_STYLES = [
   'Beach & Coastal',
   'Adventure & Hiking',
 ];
+const GROUP_CATEGORIES = ['Couple', 'Family', 'Solo Traveller', 'Friends Group'];
+const BUDGET_LEVELS = ['Budget-Friendly', 'Moderate', 'Luxury'];
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" &&
@@ -49,6 +60,103 @@ function getSavedPlaceName(location: unknown): string {
   const place = asRecord(location);
   const name = place?.name ?? place?.place ?? place?.title;
   return typeof name === "string" ? name.trim() : "";
+}
+
+const PRESET_DAILY_RATES: Record<
+  PresetBudgetTier,
+  {
+    accommodationPerPersonNight: number;
+    foodPerPersonDay: number;
+    activitiesPerPersonDay: number;
+    carPerGroupDay: number;
+    transportPerPersonDay: {
+      train: number;
+      bus: number;
+      bike: number;
+    };
+  }
+> = {
+  "Budget-Friendly": {
+    accommodationPerPersonNight: 20,
+    foodPerPersonDay: 15,
+    activitiesPerPersonDay: 12,
+    carPerGroupDay: 40,
+    transportPerPersonDay: { train: 12, bus: 8, bike: 20 },
+  },
+  Moderate: {
+    accommodationPerPersonNight: 50,
+    foodPerPersonDay: 30,
+    activitiesPerPersonDay: 25,
+    carPerGroupDay: 85,
+    transportPerPersonDay: { train: 25, bus: 15, bike: 35 },
+  },
+  Luxury: {
+    accommodationPerPersonNight: 120,
+    foodPerPersonDay: 65,
+    activitiesPerPersonDay: 60,
+    carPerGroupDay: 180,
+    transportPerPersonDay: { train: 45, bus: 30, bike: 60 },
+  },
+};
+
+function buildPresetCostItems(
+  budgetTier: string,
+  transportMode: PresetTransportMode,
+  duration: string,
+  travellerCount: number
+): BudgetItem[] {
+  const rates =
+    budgetTier === "Budget-Friendly" ||
+    budgetTier === "Moderate" ||
+    budgetTier === "Luxury"
+      ? PRESET_DAILY_RATES[budgetTier]
+      : PRESET_DAILY_RATES.Moderate;
+  const parsedDays = Number.parseInt(duration, 10);
+  const days = Number.isFinite(parsedDays) ? Math.max(1, parsedDays) : 1;
+  const travellers = Math.max(1, travellerCount);
+  const nights = Math.max(0, days - 1);
+  const transportCost =
+    transportMode === "car"
+      ? rates.carPerGroupDay * days
+      : rates.transportPerPersonDay[transportMode] * travellers * days;
+  const items: BudgetItem[] = [];
+
+  if (nights > 0) {
+    items.push({
+      id: "preset-accommodation",
+      name: "Accommodation",
+      cost: rates.accommodationPerPersonNight * travellers,
+      days: nights,
+    });
+  }
+
+  items.push(
+    {
+      id: "preset-transport",
+      name:
+        transportMode === "car"
+          ? "Car transport & fuel"
+          : transportMode === "bike"
+            ? "Bicycle hire & transport"
+            : `${transportMode === "train" ? "Train" : "Bus"} fares`,
+      cost: transportCost,
+      days: 1,
+    },
+    {
+      id: "preset-food",
+      name: "Food & dining",
+      cost: rates.foodPerPersonDay * travellers,
+      days,
+    },
+    {
+      id: "preset-activities",
+      name: "Activities & entry fees",
+      cost: rates.activitiesPerPersonDay * travellers * days,
+      days: 1,
+    }
+  );
+
+  return items;
 }
 
 export default function Home() {
@@ -181,9 +289,6 @@ export default function Home() {
   const [durationDays, setDurationDays] = useState('1 Days');
   const [numberOfPeople, setNumberOfPeople] = useState('4');
 
-  const groupCategories = ['Couple', 'Family', 'Solo Traveller', 'Friends Group'];
-  const budgetLevels = ['Budget-Friendly', 'Moderate', 'Luxury'];
-
   const [metrics, setMetrics] = useState({
     totalDistanceKm: 0,
     estimatedDurationHours: 0
@@ -234,6 +339,10 @@ export default function Home() {
       const routeControl = asRecord(preferences?.routeAndWaypointControl);
       const savedVibe = asRecord(preferences?.journeyVibeAndFeedback);
       const savedTravelStyle = savedVibe?.travelStyle;
+      const savedGroupCategory = savedVibe?.groupCategory;
+      const savedBudgetLevel = savedVibe?.budgetTier;
+      const savedDuration = savedVibe?.duration;
+      const savedNumberOfPeople = savedVibe?.numberOfPeople;
       const restoredTravelStyles = (
         Array.isArray(savedTravelStyle)
           ? savedTravelStyle
@@ -262,11 +371,38 @@ export default function Home() {
 
       startTransition(() => {
         setItinerary(savedItinerary);
+        setItems(
+          Array.isArray(savedItinerary.cost_items)
+            ? savedItinerary.cost_items
+            : []
+        );
         setStartPoint(savedStartPoint);
         setDestination(savedDestination);
         setWaypoints(savedWaypoints);
         if (restoredTravelStyles.length > 0) {
           setSelectedTravelStyles(restoredTravelStyles);
+        }
+        if (
+          typeof savedGroupCategory === "string" &&
+          GROUP_CATEGORIES.includes(savedGroupCategory)
+        ) {
+          setGroupCategory(savedGroupCategory);
+        }
+        if (
+          typeof savedBudgetLevel === "string" &&
+          BUDGET_LEVELS.includes(savedBudgetLevel)
+        ) {
+          setBudgetLevel(savedBudgetLevel);
+        }
+        if (typeof savedDuration === "string" && savedDuration.trim()) {
+          setDurationDays(savedDuration.trim());
+        }
+        if (
+          typeof savedNumberOfPeople === "number" &&
+          Number.isFinite(savedNumberOfPeople) &&
+          savedNumberOfPeople > 0
+        ) {
+          setNumberOfPeople(String(savedNumberOfPeople));
         }
         if (
           savedTransportMode === "car" ||
@@ -406,6 +542,7 @@ export default function Home() {
     setLoading(true);
     setErrorMessage("");
     setJourneySaveStatus(null);
+    setItinerary(null);
     setItems([]);
     setMetrics({ totalDistanceKm: 0, estimatedDurationHours: 0 });
     setSelectedLocationIndex(null);
@@ -517,6 +654,23 @@ export default function Home() {
     }
   };
 
+  const handleClearItinerary = () => {
+    setItinerary(null);
+    setItems([]);
+    setSelectedLocationIndex(null);
+    setSelectedRouteMetrics(null);
+    setRouteWeatherInsight({
+      status: "idle",
+      label: "No route selected",
+      message: "Generate or open a route to see today’s rain forecast for its stops.",
+    });
+    setMetrics({ totalDistanceKm: 0, estimatedDurationHours: 0 });
+    setJourneySaveStatus(null);
+    setSaveMessage("");
+    setTripSaveMessage("");
+    setErrorMessage("");
+  };
+
   const handleSaveItinerary = async () => {
     if (!itinerary || savingItinerary) return;
 
@@ -624,14 +778,6 @@ const handleConfirmSaveTrip = async () => {
     setWaypoints(waypoints.filter((_, i) => i !== index));
   };
 
-  const totalInBase = items.reduce((total, item) => {
-    const cost = Number(item.cost) || 0;
-    const days = Number(item.days) || 0;
-    return total + (cost * days);
-  }, 0);
-
-  const totalInLKR = totalInBase * exchangeRates.LKR;
-
   const travellerCount =
     groupCategory === 'Family' || groupCategory === 'Friends Group'
       ? Math.max(1, Number(numberOfPeople) || 1)
@@ -639,6 +785,26 @@ const handleConfirmSaveTrip = async () => {
         ? 2
         : 1;
 
+  const isUsingRoughEstimate =
+    Boolean(itinerary) &&
+    items.length === 0 &&
+    itinerary?.source !== "destination-catalog";
+  const fallbackCostItems = isUsingRoughEstimate
+    ? buildPresetCostItems(
+        budgetLevel,
+        transportMode,
+        durationDays,
+        travellerCount
+      )
+    : [];
+  const budgetItems = items.length > 0 ? items : fallbackCostItems;
+
+  const totalInBase = budgetItems.reduce((total, item) => {
+    const cost = Number(item.cost) || 0;
+    const days = Number(item.days) || 0;
+    return total + (cost * days);
+  }, 0);
+  const totalInLKR = totalInBase * exchangeRates.LKR;
   const totalPerPerson = totalInBase / travellerCount;
 
   const formatTravelTime = (minutes: number) => {
@@ -1014,7 +1180,7 @@ const handleConfirmSaveTrip = async () => {
               <div className="space-y-1.5">
                 <label className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Travel Group</label>
                 <div className="grid grid-cols-2 gap-2">
-                  {groupCategories.map((group) => (
+                  {GROUP_CATEGORIES.map((group) => (
                     <button
                       key={group}
                       type="button"
@@ -1035,7 +1201,7 @@ const handleConfirmSaveTrip = async () => {
                     onChange={(e) => setBudgetLevel(e.target.value)}
                     className="w-full bg-gray-50 border border-gray-200 rounded-xl p-2.5 text-xs font-semibold text-gray-800 focus:outline-none focus:border-[#C29B38]"
                   >
-                    {budgetLevels.map((b) => <option key={b} value={b}>{b}</option>)}
+                    {BUDGET_LEVELS.map((b) => <option key={b} value={b}>{b}</option>)}
                   </select>
                 </div>
 
@@ -1325,7 +1491,9 @@ const handleConfirmSaveTrip = async () => {
                 <Sparkles className="w-3.5 h-3.5" />
                 {itinerary?.source === "destination-catalog"
                   ? "Selected Destination Route"
-                  : "AI Generated Blueprint"}
+                  : itinerary?.source === "trending-catalog"
+                    ? "Selected Trending Route"
+                    : "AI Generated Blueprint"}
               </span>
 
               <h3 className="text-2xl sm:text-3xl font-serif font-bold text-[#1B3B2B]">
@@ -1351,6 +1519,16 @@ const handleConfirmSaveTrip = async () => {
 >
   {savingTrip ? "Confirming..." : "Confirm & Save Trip"}
 </button>
+
+              <button
+                type="button"
+                onClick={handleClearItinerary}
+                disabled={loading || savingItinerary || savingTrip}
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm font-bold text-gray-700 shadow-sm transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <X className="h-4 w-4" />
+                Start New
+              </button>
 
 {tripSaveMessage && (
   <p className="text-xs font-semibold text-[#1B3B2B]" role="status">
@@ -1529,10 +1707,16 @@ const handleConfirmSaveTrip = async () => {
 
             <div className="lg:col-span-5 bg-[#FDFBF7] rounded-3xl p-6 border border-amber-900/15 space-y-6 flex flex-col justify-between">
               <div className="space-y-4">
-                <div className="flex items-center justify-between border-b border-amber-900/10 pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-900/10 pb-3">
                   <h4 className="font-serif font-bold text-base text-[#1B3B2B] flex items-center gap-2">
                     <Calculator className="w-4 h-4 text-[#C29B38]" /> Estimated Trip Budget
                   </h4>
+
+                  {isUsingRoughEstimate && (
+                    <span className="rounded-full bg-amber-100 px-2 py-1 text-[9px] font-bold uppercase tracking-wide text-amber-900">
+                      Rough estimate
+                    </span>
+                  )}
 
                   <div className="flex items-center gap-1 text-[11px] font-semibold text-gray-600">
                     <span>Currency:</span>
@@ -1550,8 +1734,8 @@ const handleConfirmSaveTrip = async () => {
                 </div>
 
                 <div className="space-y-2.5 text-xs">
-                  {items.length > 0 ? (
-                    items.map((item, index) => {
+                  {budgetItems.length > 0 ? (
+                    budgetItems.map((item, index) => {
                       const itemCost = Number(item.cost) || 0;
                       const itemDays = Number(item.days) || 0;
                       const itemTotal = itemCost * itemDays;
@@ -1588,7 +1772,9 @@ const handleConfirmSaveTrip = async () => {
                   ) : (
                     <div className="py-5 text-center">
                       <p className="text-xs text-gray-500 font-medium">
-                        Budget details will appear after generating your AI itinerary.
+                        {itinerary?.source === "destination-catalog"
+                          ? "Destination previews do not include a cost estimate."
+                          : "No cost data is available for this itinerary."}
                       </p>
                     </div>
                   )}
@@ -1601,16 +1787,18 @@ const handleConfirmSaveTrip = async () => {
 
                   <div className="text-right">
                     <span className="text-2xl font-serif font-bold text-[#1B3B2B]">
-                      {formatCurrency(totalInBase)}
+                      {budgetItems.length > 0
+                        ? formatCurrency(totalInBase)
+                        : "Unavailable"}
                     </span>
 
-                    {baseCurrency !== 'USD' && (
+                    {budgetItems.length > 0 && baseCurrency !== 'USD' && (
                       <span className="text-[11px] text-gray-500 font-medium block">
                         Original estimate: {formatUSD(totalInBase)}
                       </span>
                     )}
 
-                    {baseCurrency !== 'LKR' && (
+                    {budgetItems.length > 0 && baseCurrency !== 'LKR' && (
                       <span className="text-[11px] text-gray-500 font-medium block">
                         ≈ LKR {totalInLKR.toLocaleString('en-US', {
                           maximumFractionDigits: 0
@@ -1620,7 +1808,7 @@ const handleConfirmSaveTrip = async () => {
                   </div>
                 </div>
 
-                {items.length > 0 && (
+                {budgetItems.length > 0 && (
                   <div className="flex justify-between items-baseline">
                     <span className="text-xs font-bold uppercase tracking-wider text-gray-500">
                       Est. Cost Per Person
@@ -1632,7 +1820,9 @@ const handleConfirmSaveTrip = async () => {
                 )}
 
                 <p className="text-[10px] text-gray-400 font-medium text-center pt-2">
-                  *Estimates cover accommodation, transport, dining, and entry activities for the selected parameters. Currency conversions are approximate.
+                  {isUsingRoughEstimate
+                    ? "*Rough estimate uses fixed USD rates by budget tier, group size, trip length, and transport mode. It is not a live quote; actual costs vary."
+                    : "*Estimates cover accommodation, transport, dining, and entry activities for the selected parameters. Currency conversions are approximate."}
                 </p>
               </div>
             </div>

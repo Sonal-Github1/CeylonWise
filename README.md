@@ -15,6 +15,10 @@ and view planned journeys on an interactive map.
   interactions again.
 - **Local weather:** Shows Open-Meteo forecasts for the user's location and
   itinerary stops.
+- **Trip budget:** Restores saved AI cost breakdowns. Routes without stored
+  costs show a clearly labeled rough estimate based on budget tier, group size,
+  duration, and transport mode; it is not a live quote. Destination catalog
+  previews do not show synthetic cost estimates.
 - **Opt-in current location:** Signed-in users can choose **Use my location**.
   After browser permission is granted, the detected place fills an empty
   starting-point field. Location is not saved to the user's profile.

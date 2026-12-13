@@ -159,6 +159,7 @@ export default function TrendingsPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           itinerary: {
+            source: 'trending-catalog',
             title: spot.title,
             summary: spot.description,
             locations,
