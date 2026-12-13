@@ -69,6 +69,25 @@ ITINERARY RULES:
 8. Return 3 to 8 distinct map-ready destinations.
 9. Every recommended location must appear in the day plan.
 
+WAYPOINT RULES:
+1. Every location MUST contain a "waypoints" array.
+2. Include 2 to 4 real, recognizable places to visit near that destination.
+3. Each waypoint must be an actual geographical place, attraction,
+   beach, temple, museum, park, viewpoint or tourist location.
+4. Waypoints must be suitable for visiting that particular destination.
+5. Do not include general descriptions, activities or travel advice
+   as waypoints.
+6. Do not repeat the destination itself as a waypoint.
+7. Do not repeat the same waypoint unnecessarily.
+8. Waypoints must be short place names suitable for map geocoding.
+9. Keep "highlights" as short descriptive highlights, not map locations.
+10. If no suitable waypoint is available, return an empty array.
+11. Use the format ["Place 1", "Place 2"].
+
+IMPORTANT:
+- "waypoints" are real places and will be displayed as separate map pins.
+- "highlights" are descriptions only and must not be used as map pins.
+
 BUDGET RULES:
 1. All budget amounts MUST be in USD.
 2. Never use LKR, EUR, GBP or other currencies.
@@ -95,6 +114,8 @@ Return valid JSON only, with exactly these top-level fields:
       "name": "Place name",
       "category": "Heritage / Nature / Wildlife / Beach / Viewpoint / Adventure / Other",
       "description": "Why this place suits the user",
+      "highlights": ["Short descriptive highlight 1", "Short descriptive highlight 2"],
+      "waypoints": ["Real nearby place 1", "Real nearby place 2"],
       "highlights": ["Highlight 1", "Highlight 2"],
       "day": 1
     }
@@ -181,6 +202,12 @@ Cost calculation requirements:
 - Food: whole group cost per day.
 - Activities: whole group cost for the entire trip.
 
+Waypoint requirements:
+- Generate 2 to 4 actual nearby places for each destination.
+- Return them in the "waypoints" array.
+- Do not put descriptions or general activities in waypoints.
+- Keep highlights separate from waypoints.
+
 Return exactly {duration} day objects.
 """
 
@@ -215,6 +242,48 @@ Return exactly {duration} day objects.
 
         if not isinstance(itinerary["cost_items"], list):
             raise ValueError("Groq returned an invalid budget breakdown.")
+
+        # Normalize location data and ensure every location has waypoints.
+        for location in itinerary["locations"]:
+            if not isinstance(location, dict):
+                continue
+
+            location["name"] = str(location.get("name") or "").strip()
+
+            if not isinstance(location.get("highlights"), list):
+                location["highlights"] = []
+
+            if not isinstance(location.get("waypoints"), list):
+                location["waypoints"] = []
+
+            # Keep only actual, non-empty waypoint names.
+            cleaned_waypoints = []
+
+            for waypoint in location["waypoints"]:
+                if isinstance(waypoint, str):
+                    name = waypoint.strip()
+
+                elif isinstance(waypoint, dict):
+                    name = str(
+                        waypoint.get("name")
+                        or waypoint.get("title")
+                        or waypoint.get("location")
+                        or ""
+                    ).strip()
+
+                else:
+                    name = ""
+
+                if (
+                    name
+                    and name.lower() != location["name"].lower()
+                    and name.lower() not in [
+                        existing.lower() for existing in cleaned_waypoints
+                    ]
+                ):
+                    cleaned_waypoints.append(name)
+
+            location["waypoints"] = cleaned_waypoints
 
         # Correct budget categories and their calculation periods.
         required_categories = {

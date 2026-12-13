@@ -1,68 +1,193 @@
-import { NextResponse } from "next/server";
+
+import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@/lib/generated/prisma/client";
 import { getCurrentUser } from "@/lib/auth";
 import { getPrismaClient } from "@/lib/prisma";
 
 export const runtime = "nodejs";
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-export async function POST(request: Request) {
-  const user = await getCurrentUser();
-  if (!user) {
-    return NextResponse.json({ error: "Sign in to save journeys." }, { status: 401 });
-  }
-
-  let body: unknown;
+export async function POST(request: NextRequest) {
   try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
-  }
+    const user = await getCurrentUser();
 
-  if (!isRecord(body) || !isRecord(body.itinerary)) {
-    return NextResponse.json({ error: "A valid itinerary is required." }, { status: 400 });
-  }
+    if (!user) {
+      return NextResponse.json(
+        { success: false, message: "Please log in to save your itinerary." },
+        { status: 401 },
+      );
+    }
 
-  const { itinerary, preferences } = body;
-  const title = itinerary.title;
-  if (typeof title !== "string" || !title.trim() || title.trim().length > 120) {
-    return NextResponse.json({ error: "Enter a valid itinerary title." }, { status: 400 });
-  }
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(
+        { success: false, message: "Invalid request body." },
+        { status: 400 },
+      );
+    }
 
-  const safePreferences = isRecord(preferences) ? preferences : {};
-  const journeyVibe = isRecord(safePreferences.journeyVibeAndFeedback)
-    ? safePreferences.journeyVibeAndFeedback
-    : {};
-  const groupType =
-    typeof journeyVibe.groupCategory === "string"
-      ? journeyVibe.groupCategory.slice(0, 80)
-      : "Not specified";
-  const details = { itinerary, preferences: safePreferences };
-  const serializedDetails = JSON.stringify(details);
-  if (serializedDetails.length > 200_000) {
-    return NextResponse.json({ error: "This itinerary is too large to save." }, { status: 413 });
-  }
+    if (
+      typeof body !== "object" ||
+      body === null ||
+      Array.isArray(body)
+    ) {
+      return NextResponse.json(
+        { success: false, message: "Invalid itinerary data." },
+        { status: 400 },
+      );
+    }
 
-  const savedJourney = await getPrismaClient().itinerary.create({
-    data: {
-      title: title.trim(),
-      groupType,
-      details: JSON.parse(serializedDetails) as Prisma.InputJsonValue,
-      userId: user.id,
-    },
-    select: { id: true, title: true, createdAt: true },
-  });
+    const { itinerary, preferences } = body as {
+      itinerary?: unknown;
+      preferences?: unknown;
+    };
 
-  return NextResponse.json(
-    {
-      journey: {
-        ...savedJourney,
-        createdAt: savedJourney.createdAt.toISOString(),
+    if (
+      !itinerary ||
+      typeof itinerary !== "object" ||
+      Array.isArray(itinerary)
+    ) {
+      return NextResponse.json(
+        { success: false, message: "Invalid itinerary data." },
+        { status: 400 },
+      );
+    }
+
+    const itineraryRecord = itinerary as Record<string, unknown>;
+    if (
+      typeof itineraryRecord.title !== "string" ||
+      !itineraryRecord.title.trim()
+    ) {
+      return NextResponse.json(
+        { success: false, message: "Invalid itinerary data." },
+        { status: 400 },
+      );
+    }
+
+    const safePreferences =
+      typeof preferences === "object" &&
+      preferences !== null &&
+      !Array.isArray(preferences)
+        ? preferences as Record<string, unknown>
+        : {};
+
+    const serializedDetails = JSON.stringify({
+      itinerary,
+      preferences: safePreferences,
+    });
+    if (serializedDetails.length > 200_000) {
+      return NextResponse.json(
+        { success: false, message: "This itinerary is too large to save." },
+        { status: 413 },
+      );
+    }
+
+    const journeyVibe =
+      typeof safePreferences.journeyVibeAndFeedback === "object" &&
+      safePreferences.journeyVibeAndFeedback !== null
+        ? safePreferences.journeyVibeAndFeedback as Record<string, unknown>
+        : {};
+
+    const title =
+      typeof itineraryRecord.title === "string"
+        ? itineraryRecord.title.trim()
+        : "";
+
+    if (
+      preferences !== undefined &&
+      (preferences === null ||
+        typeof preferences !== "object" ||
+        Array.isArray(preferences))
+    ) {
+      return NextResponse.json(
+        { success: false, message: "Invalid travel preferences." },
+        { status: 400 },
+      );
+    }
+
+    const savedItinerary = await getPrismaClient().itinerary.create({
+      data: {
+        title,
+        groupType:
+          typeof journeyVibe.groupCategory === "string"
+            ? journeyVibe.groupCategory.slice(0, 80)
+            : "Not specified",
+        details: JSON.parse(serializedDetails) as Prisma.InputJsonValue,
+        userId: user.id,
       },
-    },
-    { status: 201 },
-  );
+      select: {
+        id: true,
+        title: true,
+        groupType: true,
+        createdAt: true,
+      },
+    });
+
+    return NextResponse.json(
+      {
+        success: true,
+        message: "Itinerary saved successfully.",
+        itinerary: {
+          ...savedItinerary,
+          createdAt: savedItinerary.createdAt.toISOString(),
+        },
+      },
+      { status: 201 },
+    );
+  } catch (error) {
+    console.error("Failed to save itinerary:", error);
+
+    return NextResponse.json(
+      { success: false, message: "Failed to save itinerary." },
+      { status: 500 },
+    );
+  }
 }
+
+
+
+export async function GET() {
+  try {
+    const user = await getCurrentUser();
+
+    if (!user) {
+      return NextResponse.json(
+        { success: false, message: "Please log in to view your itineraries." },
+        { status: 401 },
+      );
+    }
+
+    const itineraries = await getPrismaClient().itinerary.findMany({
+      where: {
+        userId: user.id,
+      },
+      orderBy: {
+        createdAt: "desc",
+      },
+      select: {
+        id: true,
+        title: true,
+        groupType: true,
+        createdAt: true,
+        details: true,
+      },
+    });
+
+    return NextResponse.json({
+      success: true,
+      itineraries: itineraries.map((item) => ({
+        ...item,
+        createdAt: item.createdAt.toISOString(),
+      })),
+    });
+  } catch (error) {
+    console.error("Failed to fetch itineraries:", error);
+
+    return NextResponse.json(
+      { success: false, message: "Failed to load itineraries." },
+      { status: 500 },
+    );
+  }
+}
+
