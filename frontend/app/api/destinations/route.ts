@@ -2,7 +2,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPrismaClient } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
-import { geocodePlace } from "@/lib/geocoding";
 
 export const runtime = "nodejs";
 
@@ -59,7 +58,17 @@ export async function POST(request: NextRequest) {
         continue;
       }
 
-      const geoData = await geocodePlace(`${name}, Sri Lanka`);
+      // Get coordinates from the existing Python geocoding API.
+      const geoResponse = await fetch(
+        `http://localhost:8000/api/geocode?place=${encodeURIComponent(
+          `${name}, Sri Lanka`
+        )}`,
+        { cache: "no-store" }
+      );
+
+      if (!geoResponse.ok) continue;
+
+      const geoData = await geoResponse.json();
 
       if (!geoData.found) continue;
 

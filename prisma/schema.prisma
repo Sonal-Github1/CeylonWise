@@ -36,9 +36,9 @@ model Destination {
 
 model Itinerary {
   id             String        @id @default(uuid())
-  title          String
+    title          String
   groupType      String
-  details        Json?
+  details        Json
   createdAt      DateTime      @default(now())
 
   userId         String

@@ -1,7 +1,7 @@
 
 "use client";
 
-import { startTransition, useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import type { FormEvent } from 'react';
 import Link from 'next/link';
 import Navbar from './components/Navbar';
@@ -161,46 +161,6 @@ function buildPresetCostItems(
 
 export default function Home() {
     const [favoriteNames, setFavoriteNames] = useState<string[]>([]);
-  const [currentUser, setCurrentUser] = useState<{ name: string } | null>(null);
-  const [locationStatus, setLocationStatus] = useState<
-    "idle" | "loading" | "ready" | "error"
-  >("idle");
-  const [currentLocation, setCurrentLocation] = useState("");
-  const [locationError, setLocationError] = useState("");
-  const [weatherStatus, setWeatherStatus] = useState<
-    "idle" | "loading" | "ready" | "error"
-  >("idle");
-  const [homeWeather, setHomeWeather] = useState<HomeWeather | null>(null);
-  const [privacyOpen, setPrivacyOpen] = useState(false);
-  const privacyDialogRef = useRef<HTMLDialogElement>(null);
-
-  useEffect(() => {
-    let active = true;
-
-    async function loadCurrentUser() {
-      try {
-        const response = await fetch("/api/auth/session", {
-          cache: "no-store",
-        });
-        if (!response.ok) {
-          throw new Error("Unable to load your profile.");
-        }
-
-        const payload: unknown = await response.json();
-        const user = asRecord(asRecord(payload)?.user);
-        if (active && typeof user?.name === "string") {
-          setCurrentUser({ name: user.name });
-        }
-      } catch (error) {
-        console.error("Failed to load the signed-in user:", error);
-      }
-    }
-
-    void loadCurrentUser();
-    return () => {
-      active = false;
-    };
-  }, []);
 
   useEffect(() => {
     async function loadFavorites() {
@@ -223,18 +183,6 @@ export default function Home() {
 
     loadFavorites();
   }, []);
-
-  useEffect(() => {
-    const dialog = privacyDialogRef.current;
-    if (!dialog) return;
-
-    if (privacyOpen && !dialog.open) {
-      dialog.showModal();
-    } else if (!privacyOpen && dialog.open) {
-      dialog.close();
-    }
-  }, [privacyOpen]);
-
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [journeySaveStatus, setJourneySaveStatus] = useState<
@@ -652,23 +600,6 @@ export default function Home() {
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleClearItinerary = () => {
-    setItinerary(null);
-    setItems([]);
-    setSelectedLocationIndex(null);
-    setSelectedRouteMetrics(null);
-    setRouteWeatherInsight({
-      status: "idle",
-      label: "No route selected",
-      message: "Generate or open a route to see today’s rain forecast for its stops.",
-    });
-    setMetrics({ totalDistanceKm: 0, estimatedDurationHours: 0 });
-    setJourneySaveStatus(null);
-    setSaveMessage("");
-    setTripSaveMessage("");
-    setErrorMessage("");
   };
 
   const handleSaveItinerary = async () => {
@@ -1519,16 +1450,6 @@ const handleConfirmSaveTrip = async () => {
 >
   {savingTrip ? "Confirming..." : "Confirm & Save Trip"}
 </button>
-
-              <button
-                type="button"
-                onClick={handleClearItinerary}
-                disabled={loading || savingItinerary || savingTrip}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm font-bold text-gray-700 shadow-sm transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                <X className="h-4 w-4" />
-                Start New
-              </button>
 
 {tripSaveMessage && (
   <p className="text-xs font-semibold text-[#1B3B2B]" role="status">
