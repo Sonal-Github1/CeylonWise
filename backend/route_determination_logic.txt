@@ -1,0 +1,111 @@
+CEYLONWISE: CURRENT USER-INPUT-TO-ROUTE LOGIC
+================================================
+
+Overview
+--------
+Route planning has two stages:
+1. The AI selects and orders itinerary destinations from the user's preferences.
+2. The map geocodes those place names and requests a road route through them.
+
+The routing service does not choose or reorder the itinerary stops. The route
+is calculated through the sequence already provided by the planner.
+
+1. Inputs collected by the frontend
+-----------------------------------
+The frontend builds a TripRequestPayload with:
+
+- Written trip request
+- One or more travel styles (combined into a comma-separated string)
+- Group category and traveller count
+- Budget tier and duration
+- Transport mode
+- Optional starting point
+- Optional final destination
+- User-entered mandatory waypoints
+
+The payload is sent to POST http://localhost:8000/api/recommend.
+
+For signed-in users, the homepage offers an explicit "Use my location" action.
+After the user grants browser permission, the location is reverse-geocoded.
+That place name fills the starting point only when the field is blank; an
+existing starting point is kept. Location access is not requested automatically.
+
+2. AI itinerary generation
+--------------------------
+The FastAPI /api/recommend handler in routers/trip_router.py:
+
+- Validates the request shape using TripRequestPayload.
+- Saves the submitted payload.
+- Adds the starting point, final destination, mandatory waypoints and exact
+  traveller count to the written prompt.
+- Passes the prompt, travel styles, group, budget, duration and transport mode
+  to services/ai_service.py.
+
+The AI is instructed to produce a personalized Sri Lankan itinerary, respect
+the requested preferences and transport mode, start/end at supplied places,
+include mandatory waypoints, return 3-8 distinct destinations, and provide
+one day plan per requested day. If no final destination is supplied, the AI is
+asked to choose a suitable destination.
+
+The configured Groq model generates JSON output. The backend checks that the
+response includes title, summary, locations, days and cost items, and cleans
+waypoint names by removing blanks, duplicates and a destination repeated as
+its own waypoint. The itinerary order is AI-generated; these prompt rules are
+instructions to the model, not a separate deterministic route-optimization
+algorithm.
+
+3. Full itinerary route sequence
+--------------------------------
+When an itinerary is available, the frontend constructs the ordered map route
+as follows:
+
+    starting point
+    -> user-entered mandatory waypoints
+    -> AI-recommended locations in the order returned
+    -> final destination
+
+Blank values are omitted. The order is not automatically rearranged to find a
+shorter route. AI-generated destination-specific waypoints are shown as pins
+when previewing an individual destination; the full itinerary sequence uses
+the explicit route-control waypoints and recommended destination names.
+
+4. Geocoding and map directions
+-------------------------------
+For a full itinerary route, the map geocodes each place name to coordinates
+through the same-origin geocoding endpoint. Names that cannot be located are
+reported and excluded from the route calculation. A route line requires at
+least two successfully located points.
+
+The map sends the coordinates, in the sequence above, to a public routing
+service. Bike mode uses the OpenStreetMap bicycle-routing endpoint. Other modes
+use OSRM road routing. The returned route geometry draws the map line; returned
+distance and duration supply the displayed metrics.
+
+Therefore, bus and train itineraries are AI-planned with the selected mode in
+mind, but their displayed map distance/time are road-routing estimates. Train
+results are explicitly identified as road-distance references, not rail
+timetables. This flow does not calculate transit schedules or guarantee the
+shortest possible multi-stop itinerary.
+
+5. Map display modes
+--------------------
+When a full itinerary route is available, the map displays its route points
+and calculates the full route. This mode takes precedence over the
+single-destination preview.
+
+Without a full itinerary route, the map shows all recommended destination
+pins if none is selected. If one destination is selected, it shows that
+destination's generated nearby waypoints (or the destination itself if it has
+none) and calculates distance/time from the previous itinerary location. That
+single segment is a metric preview and does not draw a route line.
+
+Relevant implementation
+------------------------
+- frontend/app/page.tsx: input payload, current-location starting-point fill,
+  itinerary sequence, and recommendation request
+- backend/routers/trip_router.py: request handling and AI request construction
+- backend/models/trip_model.py: request data model
+- backend/services/ai_service.py: itinerary prompt, response validation and
+  waypoint cleanup
+- frontend/app/components/InteractiveMap.tsx: geocoding, route requests,
+  map geometry and route metrics

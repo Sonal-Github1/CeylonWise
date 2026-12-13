@@ -191,3 +191,68 @@ export async function GET() {
   }
 }
 
+export async function DELETE(request: NextRequest) {
+  try {
+    const user = await getCurrentUser();
+
+    if (!user) {
+      return NextResponse.json(
+        { success: false, message: "Please log in to remove a saved route." },
+        { status: 401 },
+      );
+    }
+
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(
+        { success: false, message: "Invalid request body." },
+        { status: 400 },
+      );
+    }
+
+    if (
+      typeof body !== "object" ||
+      body === null ||
+      Array.isArray(body)
+    ) {
+      return NextResponse.json(
+        { success: false, message: "A valid itinerary ID is required." },
+        { status: 400 },
+      );
+    }
+
+    const itineraryId = (body as Record<string, unknown>).itineraryId;
+    if (typeof itineraryId !== "string" || !itineraryId.trim()) {
+      return NextResponse.json(
+        { success: false, message: "A valid itinerary ID is required." },
+        { status: 400 },
+      );
+    }
+
+    const result = await getPrismaClient().itinerary.deleteMany({
+      where: {
+        id: itineraryId.trim(),
+        userId: user.id,
+      },
+    });
+
+    if (result.count === 0) {
+      return NextResponse.json(
+        { success: false, message: "Saved route not found." },
+        { status: 404 },
+      );
+    }
+
+    return NextResponse.json({ success: true });
+  } catch (error) {
+    console.error("Failed to remove saved route:", error);
+
+    return NextResponse.json(
+      { success: false, message: "Failed to remove saved route." },
+      { status: 500 },
+    );
+  }
+}
+

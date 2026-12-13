@@ -13,6 +13,7 @@ import {
   ExternalLink,
   X,
   Heart,
+  Trash2,
 } from "lucide-react";
 
 interface UserDashboardProps {
@@ -71,6 +72,8 @@ export default function UserDashboardPage({
   const [savedRoutes, setSavedRoutes] = useState<SavedItinerary[]>([]);
   const [routesLoading, setRoutesLoading] = useState(true);
   const [routesError, setRoutesError] = useState("");
+  const [removingRouteId, setRemovingRouteId] = useState<string | null>(null);
+  const [removeRouteError, setRemoveRouteError] = useState("");
 
   // Previous Trips states
   const [previousTrips, setPreviousTrips] = useState<PreviousTrip[]>([]);
@@ -81,6 +84,8 @@ export default function UserDashboardPage({
   const [favorites, setFavorites] = useState<FavoriteDestination[]>([]);
   const [favoritesLoading, setFavoritesLoading] = useState(true);
   const [favoritesError, setFavoritesError] = useState("");
+  const [removingFavoriteId, setRemovingFavoriteId] = useState<string | null>(null);
+  const [removeFavoriteError, setRemoveFavoriteError] = useState("");
 
   // Add Trip form states
   const [showTripForm, setShowTripForm] = useState(false);
@@ -168,6 +173,82 @@ export default function UserDashboardPage({
 
     fetchFavorites();
   }, []);
+
+  async function handleRemoveSavedRoute(route: SavedItinerary) {
+    if (!window.confirm(`Remove "${route.title}" from your saved routes?`)) {
+      return;
+    }
+
+    setRemovingRouteId(route.id);
+    setRemoveRouteError("");
+
+    try {
+      const response = await fetch("/api/itineraries", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ itineraryId: route.id }),
+      });
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        throw new Error(data.message || "Failed to remove saved route.");
+      }
+
+      setSavedRoutes((currentRoutes) =>
+        currentRoutes.filter((savedRoute) => savedRoute.id !== route.id)
+      );
+    } catch (error) {
+      setRemoveRouteError(
+        error instanceof Error
+          ? error.message
+          : "Failed to remove saved route."
+      );
+    } finally {
+      setRemovingRouteId(null);
+    }
+  }
+
+  async function handleRemoveFavorite(favorite: FavoriteDestination) {
+    if (
+      !window.confirm(
+        `Remove "${favorite.destination.name}" from your favorites?`
+      )
+    ) {
+      return;
+    }
+
+    setRemovingFavoriteId(favorite.id);
+    setRemoveFavoriteError("");
+
+    try {
+      const response = await fetch("/api/favorites", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          destinationId: favorite.destinationId,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        throw new Error(data.error || "Failed to remove favorite.");
+      }
+
+      setFavorites((currentFavorites) =>
+        currentFavorites.filter(
+          (savedFavorite) => savedFavorite.id !== favorite.id
+        )
+      );
+    } catch (error) {
+      setRemoveFavoriteError(
+        error instanceof Error
+          ? error.message
+          : "Failed to remove favorite."
+      );
+    } finally {
+      setRemovingFavoriteId(null);
+    }
+  }
 
   // Add New Previous Trip
   async function handleAddTrip(event: FormEvent<HTMLFormElement>) {
@@ -571,6 +652,12 @@ export default function UserDashboardPage({
                 </button>
               </div>
 
+              {removeRouteError && (
+                <p role="alert" className="text-sm text-red-700">
+                  {removeRouteError}
+                </p>
+              )}
+
               {routesLoading && (
                 <div className="bg-white rounded-2xl p-6 shadow-md border border-amber-900/10 text-sm text-gray-500">
                   Loading your saved routes...
@@ -682,6 +769,22 @@ export default function UserDashboardPage({
                         >
                           <ExternalLink className="w-4 h-4" />
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleRemoveSavedRoute(route)}
+                          disabled={removingRouteId !== null}
+                          aria-label={`Remove ${route.title} from saved routes`}
+                          title="Remove saved route"
+                          className="p-2 rounded-xl border border-red-100 bg-red-50 text-red-700 transition hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {removingRouteId === route.id ? (
+                            <span className="text-xs font-semibold">
+                              Removing...
+                            </span>
+                          ) : (
+                            <Trash2 className="w-4 h-4" />
+                          )}
+                        </button>
                       </div>
                     </div>
                   );
@@ -695,6 +798,12 @@ export default function UserDashboardPage({
               <h3 className="font-serif font-bold text-xl text-[#1B3B2B]">
                 My Favorite Destinations
               </h3>
+
+              {removeFavoriteError && (
+                <p role="alert" className="text-sm text-red-700">
+                  {removeFavoriteError}
+                </p>
+              )}
 
               {favoritesLoading && (
                 <p className="text-sm text-gray-500">
@@ -754,7 +863,25 @@ export default function UserDashboardPage({
                       </p>
                     </div>
 
-                    <Heart className="w-5 h-5 text-[#C29B38] fill-[#C29B38] shrink-0" />
+                    <div className="flex items-center gap-3">
+                      <Heart className="w-5 h-5 text-[#C29B38] fill-[#C29B38] shrink-0" />
+                      <button
+                        type="button"
+                        onClick={() => void handleRemoveFavorite(favorite)}
+                        disabled={removingFavoriteId !== null}
+                        aria-label={`Remove ${favorite.destination.name} from favorites`}
+                        title="Remove favorite"
+                        className="rounded-xl border border-red-100 bg-red-50 p-2 text-red-700 transition hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {removingFavoriteId === favorite.id ? (
+                          <span className="text-xs font-semibold">
+                            Removing...
+                          </span>
+                        ) : (
+                          <Trash2 className="h-4 w-4" />
+                        )}
+                      </button>
+                    </div>
                   </div>
                 ))}
             </div>
