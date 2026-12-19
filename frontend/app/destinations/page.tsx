@@ -4,8 +4,11 @@
 
 import Navbar from '../components/Navbar';
 import { MapPin, Compass, ArrowRight } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 
 export default function DestinationsPage() {
+  const router = useRouter();
+
   const destinations = [
     {
       id: 1,
@@ -80,6 +83,53 @@ export default function DestinationsPage() {
       highlights: ['Gal Vihara', 'Ancient Royal Palace', 'Parakrama Samudraya'],
     },
   ];
+
+  const handleViewItinerary = (destination: (typeof destinations)[number]) => {
+    const itinerary = {
+      source: 'destination-catalog',
+      title: `${destination.name} Route`,
+      summary: destination.description,
+      locations: destination.highlights.map((highlight) => ({
+        name: highlight,
+        category: destination.category,
+        description: `Explore ${highlight} in ${destination.name}.`,
+        highlights: [],
+        waypoints: [],
+        day: 1,
+      })),
+      days: [
+        {
+          day: 1,
+          title: `Explore ${destination.name}`,
+          activities: destination.highlights,
+        },
+      ],
+    };
+
+    try {
+      sessionStorage.setItem(
+        'ceylonwise_selected_itinerary',
+        JSON.stringify({
+          id: `destination-${destination.id}`,
+          details: {
+            itinerary,
+            preferences: {
+              routeAndWaypointControl: {
+                startingPoint: '',
+                finalDestination: '',
+                transportMode: 'car',
+                waypoints: [],
+              },
+            },
+          },
+        })
+      );
+      router.push('/#itinerary-map');
+    } catch (error) {
+      console.error('Could not open destination itinerary:', error);
+      alert('Could not open this itinerary. Please try again.');
+    }
+  };
 
   return (
     <main className="min-h-screen text-[#2A211C] relative bg-[#FBF9F5] flex flex-col">
@@ -158,7 +208,11 @@ export default function DestinationsPage() {
                     ))}
                   </div>
 
-                  <button className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-[#1B3B2B] text-white text-xs font-semibold hover:bg-[#132a1e] transition shadow-sm">
+                  <button
+                    type="button"
+                    onClick={() => handleViewItinerary(dest)}
+                    className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-[#1B3B2B] text-white text-xs font-semibold hover:bg-[#132a1e] transition shadow-sm"
+                  >
                     <span>View Itinerary Routes</span>
                     <ArrowRight className="w-4 h-4 text-[#C29B38]" />
                   </button>

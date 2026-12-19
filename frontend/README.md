@@ -20,6 +20,42 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
+## Run the itinerary backend
+
+The frontend can be run on its own, but generating an AI itinerary requires the
+FastAPI backend. Configure `GROQ_API_KEY` in `backend/.env`, then start it from
+the repository root:
+
+```bash
+cd backend
+python main.py
+```
+
+The backend listens on port `8000`; keep it running alongside the Next.js
+development server.
+
+## Route planning and map
+
+- The map is rendered with Leaflet and OpenStreetMap standard tiles. It is
+  locked by default to avoid accidental map gestures. Choose **Unlock map** to
+  enable panning, zooming, and marker interaction; choose **Lock map** to
+  disable them again.
+- AI itinerary generation uses the user's preferences and route controls to
+  choose and order stops. The map follows this sequence: starting point,
+  user-entered waypoints, AI-recommended destinations, then the optional final
+  destination. It does not reorder stops to find the shortest itinerary.
+- Place names are geocoded through OpenStreetMap Nominatim. Route geometry and
+  distance/time estimates use OSRM road routing; bicycle mode uses the
+  OpenStreetMap bicycle router. Bus and train estimates are road references,
+  not transit schedules.
+- Signed-in users can choose **Use my location** to request browser location
+  permission. The detected place fills the starting point only when it is
+  blank. Location is opt-in and is not saved to the user's profile.
+- Route weather forecasts use Open-Meteo.
+
+For the detailed current input-to-route flow, see
+[`../backend/route_determination_logic.txt`](../backend/route_determination_logic.txt).
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:
@@ -50,3 +86,5 @@ npx prisma db push
 ```
 
 Only run this against a development database; review an appropriate migration plan before changing a production database.
+
+Signed-in users can save generated journeys to their profile. The itinerary schema stores each journey's generated plan and preferences; run `npx prisma db push` against your development database after pulling schema changes so the profile can save and display journeys.

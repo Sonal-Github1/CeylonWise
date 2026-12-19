@@ -3,6 +3,7 @@
 "use client";
 
 import { useState } from 'react';
+import Link from 'next/link';
 import Navbar from '../components/Navbar';
 import { TrendingUp, Sparkles, MapPin, Star, Flame, ArrowUpRight, Compass, Sun, CloudRain } from 'lucide-react';
 
@@ -19,6 +20,13 @@ interface TrendingSpot {
 
 export default function TrendingsPage() {
   const [selectedCategory, setSelectedCategory] = useState<'all' | 'hill' | 'beach' | 'cultural' | 'wildlife'>('all');
+  const [savingSpotId, setSavingSpotId] = useState<string | null>(null);
+  const [savedSpotIds, setSavedSpotIds] = useState<string[]>([]);
+  const [routeFeedback, setRouteFeedback] = useState<{
+    spotId: string;
+    message: string;
+    kind: 'success' | 'error' | 'sign-in';
+  } | null>(null);
 
   // Expanded dataset with more trending places across Sri Lanka (no pictures)
   const trendingSpots: TrendingSpot[] = [
@@ -127,6 +135,91 @@ export default function TrendingsPage() {
   const filteredSpots = selectedCategory === 'all'
     ? trendingSpots
     : trendingSpots.filter(spot => spot.category === selectedCategory);
+
+  const handleAddToRoute = async (spot: TrendingSpot) => {
+    if (savingSpotId || savedSpotIds.includes(spot.id)) return;
+
+    setSavingSpotId(spot.id);
+    setRouteFeedback(null);
+
+    const locations = spot.title
+      .split(/\s*&\s*/)
+      .map((name) => ({
+        name,
+        category: spot.category,
+        description: spot.description,
+        highlights: [],
+        waypoints: [],
+        day: 1,
+      }));
+
+    try {
+      const response = await fetch('/api/itineraries', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          itinerary: {
+            source: 'trending-catalog',
+            title: spot.title,
+            summary: spot.description,
+            locations,
+            days: [
+              {
+                day: 1,
+                title: spot.title,
+                activities: locations.map((location) => location.name),
+              },
+            ],
+          },
+          preferences: {
+            journeyVibeAndFeedback: {
+              travelStyle: spot.category,
+              groupCategory: 'Not specified',
+              duration: '1 day',
+            },
+            routeAndWaypointControl: {
+              transportMode: 'car',
+              startingPoint: '',
+              finalDestination: '',
+              waypoints: [],
+            },
+          },
+        }),
+      });
+
+      const data = await response.json().catch(() => ({}));
+      if (response.status === 401) {
+        setRouteFeedback({
+          spotId: spot.id,
+          message: 'Sign in to save this route to your profile.',
+          kind: 'sign-in',
+        });
+        return;
+      }
+      if (!response.ok) {
+        throw new Error(data.message || 'Could not save this route.');
+      }
+
+      setSavedSpotIds((previous) => [...previous, spot.id]);
+      setRouteFeedback({
+        spotId: spot.id,
+        message: 'Added to your saved routes.',
+        kind: 'success',
+      });
+    } catch (error) {
+      console.error('Failed to add trending route:', error);
+      setRouteFeedback({
+        spotId: spot.id,
+        message:
+          error instanceof Error
+            ? error.message
+            : 'Could not save this route. Please try again.',
+        kind: 'error',
+      });
+    } finally {
+      setSavingSpotId(null);
+    }
+  };
 
   return (
     <main className="min-h-screen text-[#2A211C] relative bg-[#FBF9F5] flex flex-col">
@@ -271,14 +364,45 @@ export default function TrendingsPage() {
                   {spot.weather}
                 </span>
 
-                <a
-                  href="/"
+                <button
+                  type="button"
+                  onClick={() => void handleAddToRoute(spot)}
+                  disabled={savingSpotId !== null || savedSpotIds.includes(spot.id)}
                   className="inline-flex items-center gap-1 text-xs font-bold text-[#C29B38] hover:text-[#1B3B2B] transition"
                 >
-                  <span>Add to Route</span>
+                  <span>
+                    {savingSpotId === spot.id
+                      ? 'Saving...'
+                      : savedSpotIds.includes(spot.id)
+                        ? 'Added to Route'
+                        : 'Add to Route'}
+                  </span>
                   <ArrowUpRight className="w-4 h-4" />
-                </a>
+                </button>
               </div>
+              {routeFeedback?.spotId === spot.id && (
+                <p
+                  role={routeFeedback.kind === 'error' ? 'alert' : 'status'}
+                  className={`mt-3 text-xs ${
+                    routeFeedback.kind === 'error'
+                      ? 'text-red-700'
+                      : routeFeedback.kind === 'success'
+                        ? 'text-emerald-800'
+                        : 'text-gray-600'
+                  }`}
+                >
+                  {routeFeedback.kind === 'sign-in' ? (
+                    <>
+                      {routeFeedback.message}{' '}
+                      <Link href="/auth" className="font-bold underline">
+                        Sign in
+                      </Link>
+                    </>
+                  ) : (
+                    routeFeedback.message
+                  )}
+                </p>
+              )}
             </div>
           ))}
         </div>

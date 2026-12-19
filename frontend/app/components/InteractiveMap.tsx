@@ -2,6 +2,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { Lock, Unlock } from "lucide-react";
 
 type WaypointValue =
   | string
@@ -35,6 +36,22 @@ type RouteMetrics = {
   message?: string;
 };
 
+export type RouteWeatherInsight = {
+  status: "idle" | "loading" | "error" | "low" | "moderate" | "high";
+  label: string;
+  message: string;
+  forecastDate?: string;
+};
+
+type RouteWeatherLocation = {
+  name: string;
+  temperatureC: number | null;
+  currentPrecipitationMm: number | null;
+  precipitationProbability: number | null;
+  precipitationMm: number | null;
+  date: string | null;
+};
+
 interface InteractiveMapProps {
   startPoint: string;
   destination?: string;
@@ -43,7 +60,9 @@ interface InteractiveMapProps {
   recommendedLocations?: RecommendedLocation[];
   selectedLocation?: RecommendedLocation | null;
   previousLocation?: RecommendedLocation | null;
+  itineraryRoute?: string[] | null;
   onRouteMetrics?: (metrics: RouteMetrics) => void;
+  onRouteWeather?: (insight: RouteWeatherInsight) => void;
 }
 
 declare global {
@@ -156,12 +175,115 @@ function getWaypointNames(
   );
 }
 
+function summarizeRouteWeather(
+  locations: RouteWeatherLocation[]
+): RouteWeatherInsight {
+  const probabilities = locations
+    .map((location) => location.precipitationProbability)
+    .filter((value): value is number => value !== null);
+  const rainfall = locations
+    .map((location) => location.precipitationMm)
+    .filter((value): value is number => value !== null);
+  const currentRainfall = locations
+    .map((location) => location.currentPrecipitationMm)
+    .filter((value): value is number => value !== null);
+  const temperatures = locations
+    .map((location) => location.temperatureC)
+    .filter((value): value is number => value !== null);
+
+  if (
+    probabilities.length === 0 &&
+    rainfall.length === 0 &&
+    currentRainfall.length === 0
+  ) {
+    throw new Error("No precipitation forecast data was returned.");
+  }
+
+  const highestProbability = Math.max(0, ...probabilities);
+  const highestRainfall = Math.max(0, ...rainfall);
+  const currentRainfallMax = Math.max(0, ...currentRainfall);
+  const temperatureRange =
+    temperatures.length > 0
+      ? `${Math.min(...temperatures).toFixed(1)}–${Math.max(...temperatures).toFixed(1)}°C`
+      : null;
+  const wetLocations = locations
+    .filter(
+      (location) =>
+        (location.precipitationProbability ?? 0) >= 60 ||
+        (location.precipitationMm ?? 0) >= 5 ||
+        (location.currentPrecipitationMm ?? 0) >= 1
+    )
+    .map((location) => location.name);
+  const forecastDate =
+    locations.find((location) => typeof location.date === "string")?.date ??
+    undefined;
+  const outlook =
+    `Today's forecast covers ${locations.length} route stop${locations.length === 1 ? "" : "s"}: ` +
+    `${temperatureRange ? `current temperature ${temperatureRange}, ` : ""}` +
+    `rain chance up to ${Math.round(highestProbability)}% and rainfall up to ${highestRainfall.toFixed(1)} mm.`;
+
+  if (wetLocations.length > 0) {
+    return {
+      status: "high",
+      label: "Heavy rain possible",
+      message: `${outlook} Higher rainfall is forecast near ${wetLocations.slice(0, 3).join(", ")}. Check conditions before travelling.`,
+      forecastDate,
+    };
+  }
+
+  if (
+    highestProbability >= 30 ||
+    highestRainfall >= 1 ||
+    currentRainfallMax > 0
+  ) {
+    return {
+      status: "moderate",
+      label: "Showers possible",
+      message: `${outlook} Rain is possible along this route; forecasts can change.`,
+      forecastDate,
+    };
+  }
+
+  return {
+    status: "low",
+    label: "Low rain forecast",
+    message: `${outlook} Conditions can change, so check the local forecast before departure.`,
+    forecastDate,
+  };
+}
+
+function isRouteWeatherLocation(
+  value: unknown
+): value is RouteWeatherLocation {
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    Array.isArray(value)
+  ) {
+    return false;
+  }
+
+  const location = value as Record<string, unknown>;
+  return (
+    typeof location.name === "string" &&
+    (location.temperatureC === null ||
+      typeof location.temperatureC === "number") &&
+    (location.currentPrecipitationMm === null ||
+      typeof location.currentPrecipitationMm === "number") &&
+    (location.precipitationProbability === null ||
+      typeof location.precipitationProbability === "number") &&
+    (location.precipitationMm === null ||
+      typeof location.precipitationMm === "number") &&
+    (location.date === null || typeof location.date === "string")
+  );
+}
+
 async function geocodePlace(
   place: string
 ): Promise<{ lat: number; lon: number } | null> {
   try {
     const response = await fetch(
-      `http://localhost:8000/api/geocode?place=${encodeURIComponent(
+      `/api/geocode?place=${encodeURIComponent(
         `${place}, Sri Lanka`
       )}`
     );
@@ -174,6 +296,7 @@ async function geocodePlace(
     }
 
     const result = await response.json();
+    if (!result.found) return null;
 
     const lat = Number(result.lat);
     const lon = Number(result.lon);
@@ -199,7 +322,9 @@ export default function InteractiveMap({
   recommendedLocations = [],
   selectedLocation = null,
   previousLocation = null,
+  itineraryRoute = null,
   onRouteMetrics,
+  onRouteWeather,
 }: InteractiveMapProps) {
   const mapElement = useRef<HTMLDivElement>(null);
   const mapRef = useRef<any>(null);
@@ -215,6 +340,7 @@ export default function InteractiveMap({
     "Loading free OpenStreetMap…"
   );
   const [failedNames, setFailedNames] = useState<string[]>([]);
+  const [mapLocked, setMapLocked] = useState(true);
 
   const selectedName = selectedLocation?.name?.trim() || "";
 
@@ -262,7 +388,12 @@ export default function InteractiveMap({
         const L = window.L;
 
         const map = L.map(mapElement.current, {
-          scrollWheelZoom: true,
+          scrollWheelZoom: false,
+          dragging: false,
+          touchZoom: false,
+          doubleClickZoom: false,
+          boxZoom: false,
+          keyboard: false,
         }).setView(SRI_LANKA_CENTER, 7);
 
         L.tileLayer(
@@ -293,6 +424,19 @@ export default function InteractiveMap({
     };
   }, []);
 
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+
+    const toggleInteraction = mapLocked ? "disable" : "enable";
+    map.dragging[toggleInteraction]();
+    map.scrollWheelZoom[toggleInteraction]();
+    map.touchZoom[toggleInteraction]();
+    map.doubleClickZoom[toggleInteraction]();
+    map.boxZoom[toggleInteraction]();
+    map.keyboard[toggleInteraction]();
+  }, [mapLocked, mapReady]);
+
   // Update map pins and calculate selected route metrics.
   useEffect(() => {
     if (!mapReady || !mapRef.current || !layerRef.current) {
@@ -314,7 +458,20 @@ export default function InteractiveMap({
         type: "destination" | "waypoint";
       }[] = [];
 
-      if (selectedLocation && selectedName) {
+      if (itineraryRoute?.length) {
+        pinItems = itineraryRoute.map((name) => ({
+          name,
+          type: "destination" as const,
+        }));
+
+        onRouteMetrics?.({
+          totalDistanceKm: 0,
+          estimatedDurationMinutes: 0,
+          waypointCount: 0,
+          message: "Loading saved itinerary route…",
+        });
+        setStatus("Loading itinerary route…");
+      } else if (selectedLocation && selectedName) {
         // When a destination is selected, show only its own waypoints.
         const selectedWaypoints = getWaypointNames(selectedLocation);
 
@@ -513,9 +670,201 @@ export default function InteractiveMap({
         setStatus("Could not locate the places to show on the map.");
       }
 
+      if (itineraryRoute?.length) {
+        const pointsByName = new Map(
+          points.map((point) => [normalizePlaceName(point.name), point])
+        );
+        const routePoints = itineraryRoute
+          .map((name) => pointsByName.get(normalizePlaceName(name)))
+          .filter((point): point is MapPoint => Boolean(point));
+
+        if (routePoints.length === 0) {
+          onRouteWeather?.({
+            status: "error",
+            label: "Forecast unavailable",
+            message: "No route locations could be found for a weather check.",
+          });
+        } else {
+          const uniqueWeatherPoints = Array.from(
+            new Map(
+              routePoints.map((point) => [
+                `${point.lat.toFixed(3)},${point.lon.toFixed(3)}`,
+                point,
+              ])
+            ).values()
+          );
+          const weatherPoints =
+            uniqueWeatherPoints.length <= 20
+              ? uniqueWeatherPoints
+              : Array.from({ length: 20 }, (_, index) =>
+                  uniqueWeatherPoints[
+                    Math.round(
+                      (index * (uniqueWeatherPoints.length - 1)) / 19
+                    )
+                  ]
+                );
+
+          onRouteWeather?.({
+            status: "loading",
+            label: "Checking route weather…",
+            message: `Loading today's forecast for ${weatherPoints.length} route stop${weatherPoints.length === 1 ? "" : "s"}.`,
+          });
+
+          void (async () => {
+            try {
+              const weatherResponse = await fetch("/api/weather", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  locations: weatherPoints.map((point) => ({
+                    name: point.name,
+                    latitude: point.lat,
+                    longitude: point.lon,
+                  })),
+                }),
+              });
+
+              if (!weatherResponse.ok) {
+                throw new Error(
+                  `Weather service returned HTTP ${weatherResponse.status}.`
+                );
+              }
+
+              const weatherPayload: unknown = await weatherResponse.json();
+              const weatherRecord =
+                typeof weatherPayload === "object" &&
+                weatherPayload !== null &&
+                !Array.isArray(weatherPayload)
+                  ? weatherPayload as Record<string, unknown>
+                  : null;
+              const weatherLocations = weatherRecord?.locations;
+              if (
+                !Array.isArray(weatherLocations) ||
+                !weatherLocations.every(isRouteWeatherLocation)
+              ) {
+                throw new Error("Weather service returned invalid forecast data.");
+              }
+
+              if (cancelled) return;
+              onRouteWeather?.(summarizeRouteWeather(weatherLocations));
+            } catch (error) {
+              if (cancelled) return;
+              console.error("Could not load route weather:", error);
+              onRouteWeather?.({
+                status: "error",
+                label: "Forecast unavailable",
+                message:
+                  error instanceof Error
+                    ? `${error.message} Please try again later.`
+                    : "Could not load route weather. Please try again later.",
+              });
+            }
+          })();
+        }
+
+        if (routePoints.length < 2) {
+          onRouteMetrics?.({
+            totalDistanceKm: 0,
+            estimatedDurationMinutes: 0,
+            waypointCount: Math.max(0, routePoints.length - 2),
+            message: "Could not locate enough itinerary stops to calculate the route.",
+          });
+          setStatus("Could not locate enough itinerary stops to draw the route.");
+          return;
+        }
+
+        try {
+          const coordinates = routePoints
+            .map((point) => `${point.lon},${point.lat}`)
+            .join(";");
+          const routingBase =
+            transportMode === "bike"
+              ? "https://routing.openstreetmap.de/routed-bike/route/v1/driving/"
+              : "https://router.project-osrm.org/route/v1/driving/";
+          const routeResponse = await fetch(
+            `${routingBase}${coordinates}?overview=full&geometries=geojson`
+          );
+
+          if (!routeResponse.ok) {
+            throw new Error(
+              `Routing service returned HTTP ${routeResponse.status}.`
+            );
+          }
+
+          const routeData = await routeResponse.json();
+          const route = routeData.routes?.[0];
+          const geometry = route?.geometry?.coordinates;
+          if (
+            routeData.code !== "Ok" ||
+            !Array.isArray(geometry) ||
+            geometry.length < 2
+          ) {
+            throw new Error(routeData.message || "No itinerary route was found.");
+          }
+
+          const totalDistanceKm = Number(route.distance) / 1000;
+          const estimatedDurationMinutes = Number(route.duration) / 60;
+          if (
+            !Number.isFinite(totalDistanceKm) ||
+            !Number.isFinite(estimatedDurationMinutes) ||
+            totalDistanceKm <= 0 ||
+            estimatedDurationMinutes <= 0
+          ) {
+            throw new Error("The routing service returned invalid route metrics.");
+          }
+
+          if (cancelled) return;
+
+          const routeLine = L.polyline(
+            geometry.map(([longitude, latitude]: [number, number]) => [
+              latitude,
+              longitude,
+            ]),
+            { color: "#C29B38", weight: 5, opacity: 0.85 }
+          ).addTo(markerLayer);
+
+          map.fitBounds(routeLine.getBounds(), { padding: [40, 40] });
+          let message = "Estimated using road routing.";
+          if (transportMode === "bike") {
+            message = "Estimated using bicycle routing.";
+          } else if (transportMode === "bus") {
+            message = "Bus travel time is approximated using road routing.";
+          } else if (transportMode === "train") {
+            message =
+              "Road-distance reference only. Actual train distance and timetable may differ.";
+          }
+          onRouteMetrics?.({
+            totalDistanceKm,
+            estimatedDurationMinutes,
+            waypointCount: Math.max(0, routePoints.length - 2),
+            message,
+          });
+          setStatus(`Itinerary route displayed across ${routePoints.length} stops.`);
+        } catch (error) {
+          if (cancelled) return;
+
+          console.error("Could not display itinerary route:", error);
+          onRouteMetrics?.({
+            totalDistanceKm: 0,
+            estimatedDurationMinutes: 0,
+            waypointCount: Math.max(0, routePoints.length - 2),
+            message:
+              error instanceof Error
+                ? error.message
+                : "Could not calculate the itinerary route.",
+          });
+          setStatus(
+            error instanceof Error
+              ? `Itinerary stops are shown, but the route could not be loaded: ${error.message}`
+              : "Itinerary stops are shown, but the route could not be loaded."
+          );
+        }
+      }
+
       // Calculate distance and time between previous and selected destinations.
       // This does not draw a route line on the map.
       if (
+        !itineraryRoute?.length &&
         selectedLocation &&
         selectedName &&
         previousName
@@ -652,10 +1001,12 @@ export default function InteractiveMap({
     previousName,
     waypointSignature,
     recommendedSignature,
+    itineraryRoute,
     transportMode,
     startPoint,
     selectedLocation,
     onRouteMetrics,
+    onRouteWeather,
   ]);
 
   return (
@@ -664,6 +1015,28 @@ export default function InteractiveMap({
         ref={mapElement}
         className="absolute inset-0 z-0"
       />
+
+      {mapLocked && (
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 z-[400] cursor-default"
+        />
+      )}
+
+      <button
+        type="button"
+        onClick={() => setMapLocked((locked) => !locked)}
+        aria-pressed={!mapLocked}
+        aria-label={mapLocked ? "Unlock map interactions" : "Lock map interactions"}
+        className="absolute right-3 top-3 z-[1100] inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white/95 px-3 py-2 text-[11px] font-semibold text-[#1B3B2B] shadow-md transition hover:bg-white"
+      >
+        {mapLocked ? (
+          <Lock className="h-3.5 w-3.5" />
+        ) : (
+          <Unlock className="h-3.5 w-3.5" />
+        )}
+        {mapLocked ? "Unlock map" : "Lock map"}
+      </button>
 
       <div className="absolute left-3 top-3 z-[500] max-w-[85%] rounded-xl bg-white/95 px-3 py-2 text-[11px] font-semibold text-[#1B3B2B] shadow-md">
         {status}

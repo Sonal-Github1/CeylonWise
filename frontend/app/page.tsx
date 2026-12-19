@@ -3,12 +3,15 @@
 
 import { useState, useEffect } from 'react';
 import type { FormEvent } from 'react';
+import Link from 'next/link';
 import Navbar from './components/Navbar';
 import {
   MapPin, Navigation, Route, Car, Train, Bus, Bike, Plus,
-  Sparkles, Layers, Calculator
+  Sparkles, Layers, Calculator, X, CloudSun
 } from 'lucide-react';
-import InteractiveMap from './components/InteractiveMap';
+import InteractiveMap, {
+  type RouteWeatherInsight,
+} from './components/InteractiveMap';
 
 type RouteMetrics = {
   totalDistanceKm: number;
@@ -16,6 +19,145 @@ type RouteMetrics = {
   waypointCount: number;
   message?: string;
 };
+
+type HomeWeather = {
+  temperatureC: number | null;
+  precipitationProbability: number | null;
+  precipitationMm: number | null;
+  date: string | null;
+};
+
+type PresetBudgetTier = "Budget-Friendly" | "Moderate" | "Luxury";
+type PresetTransportMode = "car" | "train" | "bus" | "bike";
+type BudgetItem = {
+  id: string;
+  name: string;
+  cost: number;
+  days: number;
+};
+
+const TRAVEL_STYLES = [
+  'Cultural & Heritage',
+  'Wildlife & Nature',
+  'Hill Country & Scenic',
+  'Beach & Coastal',
+  'Adventure & Hiking',
+];
+const GROUP_CATEGORIES = ['Couple', 'Family', 'Solo Traveller', 'Friends Group'];
+const BUDGET_LEVELS = ['Budget-Friendly', 'Moderate', 'Luxury'];
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null;
+}
+
+function getSavedPlaceName(location: unknown): string {
+  if (typeof location === "string") return location.trim();
+
+  const place = asRecord(location);
+  const name = place?.name ?? place?.place ?? place?.title;
+  return typeof name === "string" ? name.trim() : "";
+}
+
+const PRESET_DAILY_RATES: Record<
+  PresetBudgetTier,
+  {
+    accommodationPerPersonNight: number;
+    foodPerPersonDay: number;
+    activitiesPerPersonDay: number;
+    carPerGroupDay: number;
+    transportPerPersonDay: {
+      train: number;
+      bus: number;
+      bike: number;
+    };
+  }
+> = {
+  "Budget-Friendly": {
+    accommodationPerPersonNight: 20,
+    foodPerPersonDay: 15,
+    activitiesPerPersonDay: 12,
+    carPerGroupDay: 40,
+    transportPerPersonDay: { train: 12, bus: 8, bike: 20 },
+  },
+  Moderate: {
+    accommodationPerPersonNight: 50,
+    foodPerPersonDay: 30,
+    activitiesPerPersonDay: 25,
+    carPerGroupDay: 85,
+    transportPerPersonDay: { train: 25, bus: 15, bike: 35 },
+  },
+  Luxury: {
+    accommodationPerPersonNight: 120,
+    foodPerPersonDay: 65,
+    activitiesPerPersonDay: 60,
+    carPerGroupDay: 180,
+    transportPerPersonDay: { train: 45, bus: 30, bike: 60 },
+  },
+};
+
+function buildPresetCostItems(
+  budgetTier: string,
+  transportMode: PresetTransportMode,
+  duration: string,
+  travellerCount: number
+): BudgetItem[] {
+  const rates =
+    budgetTier === "Budget-Friendly" ||
+    budgetTier === "Moderate" ||
+    budgetTier === "Luxury"
+      ? PRESET_DAILY_RATES[budgetTier]
+      : PRESET_DAILY_RATES.Moderate;
+  const parsedDays = Number.parseInt(duration, 10);
+  const days = Number.isFinite(parsedDays) ? Math.max(1, parsedDays) : 1;
+  const travellers = Math.max(1, travellerCount);
+  const nights = Math.max(0, days - 1);
+  const transportCost =
+    transportMode === "car"
+      ? rates.carPerGroupDay * days
+      : rates.transportPerPersonDay[transportMode] * travellers * days;
+  const items: BudgetItem[] = [];
+
+  if (nights > 0) {
+    items.push({
+      id: "preset-accommodation",
+      name: "Accommodation",
+      cost: rates.accommodationPerPersonNight * travellers,
+      days: nights,
+    });
+  }
+
+  items.push(
+    {
+      id: "preset-transport",
+      name:
+        transportMode === "car"
+          ? "Car transport & fuel"
+          : transportMode === "bike"
+            ? "Bicycle hire & transport"
+            : `${transportMode === "train" ? "Train" : "Bus"} fares`,
+      cost: transportCost,
+      days: 1,
+    },
+    {
+      id: "preset-food",
+      name: "Food & dining",
+      cost: rates.foodPerPersonDay * travellers,
+      days,
+    },
+    {
+      id: "preset-activities",
+      name: "Activities & entry fees",
+      cost: rates.activitiesPerPersonDay * travellers * days,
+      days: 1,
+    }
+  );
+
+  return items;
+}
 
 export default function Home() {
     const [favoriteNames, setFavoriteNames] = useState<string[]>([]);
@@ -43,6 +185,9 @@ export default function Home() {
   }, []);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const [journeySaveStatus, setJourneySaveStatus] = useState<
+    'saved' | 'sign-in' | 'error' | null
+  >(null);
   const [itinerary, setItinerary] = useState<any>(null);
   const [savingItinerary, setSavingItinerary] = useState(false);
   const [saveMessage, setSaveMessage] = useState("");
@@ -84,22 +229,13 @@ export default function Home() {
     }).format(amount);
 
   const [userFeedback, setUserFeedback] = useState('');
-  const [travelType, setTravelType] = useState('Cultural & Heritage');
+  const [selectedTravelStyles, setSelectedTravelStyles] = useState([
+    'Cultural & Heritage',
+  ]);
   const [groupCategory, setGroupCategory] = useState('Couple');
   const [budgetLevel, setBudgetLevel] = useState('Moderate');
   const [durationDays, setDurationDays] = useState('1 Days');
   const [numberOfPeople, setNumberOfPeople] = useState('4');
-
-  const travelStyles = [
-    'Cultural & Heritage',
-    'Wildlife & Nature',
-    'Hill Country & Scenic',
-    'Beach & Coastal',
-    'Adventure & Hiking',
-  ];
-
-  const groupCategories = ['Couple', 'Family', 'Solo Traveller', 'Friends Group'];
-  const budgetLevels = ['Budget-Friendly', 'Moderate', 'Luxury'];
 
   const [metrics, setMetrics] = useState({
     totalDistanceKm: 0,
@@ -108,6 +244,12 @@ export default function Home() {
 
   const [selectedRouteMetrics, setSelectedRouteMetrics] =
     useState<RouteMetrics | null>(null);
+  const [routeWeatherInsight, setRouteWeatherInsight] =
+    useState<RouteWeatherInsight>({
+      status: "idle",
+      label: "No route selected",
+      message: "Generate or open a route to see today’s rain forecast for its stops.",
+    });
 
   const [selectedLocationIndex, setSelectedLocationIndex] =
     useState<number | null>(null);
@@ -119,9 +261,133 @@ export default function Home() {
   const [waypoints, setWaypoints] = useState<string[]>([]);
   const [newWaypoint, setNewWaypoint] = useState('');
 
+  useEffect(() => {
+    const storageKey = "ceylonwise_selected_itinerary";
+
+    try {
+      const savedRouteJson = sessionStorage.getItem(storageKey);
+      if (!savedRouteJson) return;
+
+      const savedRoute = asRecord(JSON.parse(savedRouteJson));
+      const details = asRecord(savedRoute?.details);
+      const savedItinerary = asRecord(details?.itinerary);
+      if (!savedItinerary || !Array.isArray(savedItinerary.locations)) {
+        throw new Error("Saved itinerary does not contain any locations.");
+      }
+
+      const locationNames = savedItinerary.locations
+          .map(getSavedPlaceName)
+          .filter(Boolean);
+
+      if (locationNames.length === 0) {
+        throw new Error("Saved itinerary does not contain any named locations.");
+      }
+
+      const preferences = asRecord(details?.preferences);
+      const routeControl = asRecord(preferences?.routeAndWaypointControl);
+      const savedVibe = asRecord(preferences?.journeyVibeAndFeedback);
+      const savedTravelStyle = savedVibe?.travelStyle;
+      const savedGroupCategory = savedVibe?.groupCategory;
+      const savedBudgetLevel = savedVibe?.budgetTier;
+      const savedDuration = savedVibe?.duration;
+      const savedNumberOfPeople = savedVibe?.numberOfPeople;
+      const restoredTravelStyles = (
+        Array.isArray(savedTravelStyle)
+          ? savedTravelStyle
+          : typeof savedTravelStyle === "string"
+            ? savedTravelStyle.split(",")
+            : []
+      )
+        .filter((style: unknown): style is string => typeof style === "string")
+        .map((style: string) => style.trim())
+        .filter((style: string) => TRAVEL_STYLES.includes(style));
+      const savedStartPoint =
+          typeof routeControl?.startingPoint === "string"
+            ? routeControl.startingPoint.trim()
+          : "";
+      const savedDestination =
+          typeof routeControl?.finalDestination === "string"
+            ? routeControl.finalDestination.trim()
+          : "";
+      const savedWaypoints = Array.isArray(routeControl?.waypoints)
+        ? routeControl.waypoints.filter(
+            (waypoint: unknown): waypoint is string =>
+              typeof waypoint === "string" && Boolean(waypoint.trim())
+          )
+        : [];
+      const savedTransportMode = routeControl?.transportMode;
+
+      startTransition(() => {
+        setItinerary(savedItinerary);
+        setItems(
+          Array.isArray(savedItinerary.cost_items)
+            ? savedItinerary.cost_items
+            : []
+        );
+        setStartPoint(savedStartPoint);
+        setDestination(savedDestination);
+        setWaypoints(savedWaypoints);
+        if (restoredTravelStyles.length > 0) {
+          setSelectedTravelStyles(restoredTravelStyles);
+        }
+        if (
+          typeof savedGroupCategory === "string" &&
+          GROUP_CATEGORIES.includes(savedGroupCategory)
+        ) {
+          setGroupCategory(savedGroupCategory);
+        }
+        if (
+          typeof savedBudgetLevel === "string" &&
+          BUDGET_LEVELS.includes(savedBudgetLevel)
+        ) {
+          setBudgetLevel(savedBudgetLevel);
+        }
+        if (typeof savedDuration === "string" && savedDuration.trim()) {
+          setDurationDays(savedDuration.trim());
+        }
+        if (
+          typeof savedNumberOfPeople === "number" &&
+          Number.isFinite(savedNumberOfPeople) &&
+          savedNumberOfPeople > 0
+        ) {
+          setNumberOfPeople(String(savedNumberOfPeople));
+        }
+        if (
+          savedTransportMode === "car" ||
+          savedTransportMode === "train" ||
+          savedTransportMode === "bus" ||
+          savedTransportMode === "bike"
+        ) {
+          setTransportMode(savedTransportMode);
+        }
+        setSelectedLocationIndex(0);
+      });
+      sessionStorage.removeItem(storageKey);
+    } catch (error) {
+      console.error("Could not load the selected saved itinerary:", error);
+      sessionStorage.removeItem(storageKey);
+    }
+  }, []);
+
   const recommendedLocations = Array.isArray(itinerary?.locations)
     ? itinerary.locations
     : [];
+  const itineraryRoute = useMemo(
+    () => {
+      const locations = Array.isArray(itinerary?.locations)
+        ? itinerary.locations
+        : [];
+      return itinerary && locations.length > 0
+        ? [
+            startPoint.trim(),
+            ...waypoints,
+            ...locations.map(getSavedPlaceName),
+            destination.trim(),
+          ].filter(Boolean)
+        : null;
+    },
+    [itinerary, startPoint, waypoints, destination]
+  );
 
   const selectedLocation =
     selectedLocationIndex !== null
@@ -145,7 +411,7 @@ export default function Home() {
   const buildUserInputsPayload = () => ({
     journeyVibeAndFeedback: {
       prompt: userFeedback,
-      travelStyle: travelType,
+      travelStyle: selectedTravelStyles.join(", "),
       groupCategory: groupCategory,
       numberOfPeople:
         groupCategory === 'Family' || groupCategory === 'Friends Group'
@@ -223,9 +489,17 @@ export default function Home() {
   const handleGenerate = async () => {
     setLoading(true);
     setErrorMessage("");
+    setJourneySaveStatus(null);
+    setItinerary(null);
     setItems([]);
+    setMetrics({ totalDistanceKm: 0, estimatedDurationHours: 0 });
     setSelectedLocationIndex(null);
     setSelectedRouteMetrics(null);
+    setRouteWeatherInsight({
+      status: "idle",
+      label: "No route selected",
+      message: "Generate or open a route to see today’s rain forecast for its stops.",
+    });
 
     const payload = buildUserInputsPayload();
     console.log("Generated JSON Payload:", JSON.stringify(payload, null, 2));
@@ -291,6 +565,25 @@ export default function Home() {
           estimatedDurationHours:
             Number(data.metrics.estimatedDurationHours) || 0,
         });
+      }
+
+      try {
+        const saveResponse = await fetch('/api/itineraries', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ itinerary: resultObj, preferences: payload }),
+        });
+
+        if (saveResponse.status === 401) {
+          setJourneySaveStatus('sign-in');
+        } else if (!saveResponse.ok) {
+          throw new Error(`Journey save failed (${saveResponse.status}).`);
+        } else {
+          setJourneySaveStatus('saved');
+        }
+      } catch (saveError) {
+        console.error('Failed to save generated journey:', saveError);
+        setJourneySaveStatus('error');
       }
 
       console.log("Personalized AI itinerary generated:", resultObj);
@@ -416,14 +709,6 @@ const handleConfirmSaveTrip = async () => {
     setWaypoints(waypoints.filter((_, i) => i !== index));
   };
 
-  const totalInBase = items.reduce((total, item) => {
-    const cost = Number(item.cost) || 0;
-    const days = Number(item.days) || 0;
-    return total + (cost * days);
-  }, 0);
-
-  const totalInLKR = totalInBase * exchangeRates.LKR;
-
   const travellerCount =
     groupCategory === 'Family' || groupCategory === 'Friends Group'
       ? Math.max(1, Number(numberOfPeople) || 1)
@@ -431,6 +716,26 @@ const handleConfirmSaveTrip = async () => {
         ? 2
         : 1;
 
+  const isUsingRoughEstimate =
+    Boolean(itinerary) &&
+    items.length === 0 &&
+    itinerary?.source !== "destination-catalog";
+  const fallbackCostItems = isUsingRoughEstimate
+    ? buildPresetCostItems(
+        budgetLevel,
+        transportMode,
+        durationDays,
+        travellerCount
+      )
+    : [];
+  const budgetItems = items.length > 0 ? items : fallbackCostItems;
+
+  const totalInBase = budgetItems.reduce((total, item) => {
+    const cost = Number(item.cost) || 0;
+    const days = Number(item.days) || 0;
+    return total + (cost * days);
+  }, 0);
+  const totalInLKR = totalInBase * exchangeRates.LKR;
   const totalPerPerson = totalInBase / travellerCount;
 
   const formatTravelTime = (minutes: number) => {
@@ -444,6 +749,124 @@ const handleConfirmSaveTrip = async () => {
     if (remainingMinutes === 0) return `${hours} hrs`;
 
     return `${hours} hrs ${remainingMinutes} min`;
+  };
+
+  const handleFindCurrentLocation = () => {
+    setLocationError("");
+    setCurrentLocation("");
+    setHomeWeather(null);
+
+    if (!navigator.geolocation) {
+      setLocationStatus("error");
+      setWeatherStatus("error");
+      setLocationError("Your browser does not support location access.");
+      return;
+    }
+
+    setLocationStatus("loading");
+    setWeatherStatus("loading");
+    navigator.geolocation.getCurrentPosition(
+      async ({ coords }) => {
+        const query = new URLSearchParams({
+          latitude: String(coords.latitude),
+          longitude: String(coords.longitude),
+        });
+
+        try {
+          const response = await fetch(`/api/geocode?${query.toString()}`);
+          const payload: unknown = await response.json();
+          const result = asRecord(payload);
+
+          if (!response.ok) {
+            throw new Error(
+              typeof result?.message === "string"
+                ? result.message
+                : "Could not look up your location."
+            );
+          }
+          if (result?.found !== true || typeof result.location !== "string") {
+            throw new Error("Could not identify a nearby place.");
+          }
+
+          const locationName = result.location;
+          setCurrentLocation(locationName);
+          setStartPoint((currentStartPoint) =>
+            currentStartPoint.trim() ? currentStartPoint : locationName
+          );
+          setLocationStatus("ready");
+        } catch (error) {
+          setLocationStatus("error");
+          setLocationError(
+            error instanceof Error
+              ? error.message
+              : "Could not look up your location."
+          );
+        }
+
+        try {
+          const response = await fetch("/api/weather", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              locations: [
+                {
+                  name: "Your location",
+                  latitude: coords.latitude,
+                  longitude: coords.longitude,
+                },
+              ],
+            }),
+          });
+          const payload: unknown = await response.json();
+          const weatherData = asRecord(payload);
+          const weatherLocations = weatherData?.locations;
+          const weather = Array.isArray(weatherLocations)
+            ? asRecord(weatherLocations[0])
+            : null;
+
+          if (!response.ok) {
+            throw new Error("Could not load local weather.");
+          }
+          if (!weather) {
+            throw new Error("Weather service returned invalid data.");
+          }
+
+          const numericOrNull = (value: unknown) =>
+            typeof value === "number" && Number.isFinite(value)
+              ? value
+              : null;
+          setHomeWeather({
+            temperatureC: numericOrNull(weather.temperatureC),
+            precipitationProbability: numericOrNull(
+              weather.precipitationProbability
+            ),
+            precipitationMm: numericOrNull(weather.precipitationMm),
+            date: typeof weather.date === "string" ? weather.date : null,
+          });
+          setWeatherStatus("ready");
+        } catch (error) {
+          console.error("Could not load current-location weather:", error);
+          setWeatherStatus("error");
+        }
+      },
+      (error) => {
+        setLocationStatus("error");
+        setWeatherStatus("idle");
+        setHomeWeather(null);
+        setLocationError(
+          error.code === error.PERMISSION_DENIED
+            ? "Location permission was denied. Allow access in your browser settings to find your location."
+            : error.code === error.TIMEOUT
+              ? "The location request timed out. Please try again."
+              : "Your current location could not be determined."
+        );
+      },
+      {
+        enableHighAccuracy: false,
+        maximumAge: 300000,
+        timeout: 15000,
+      }
+    );
   };
 
   return (
@@ -503,6 +926,97 @@ const handleConfirmSaveTrip = async () => {
             )}
           </div>
         </div>
+
+        {currentUser && (
+          <section
+            aria-label="Your profile, current location, and local weather"
+            className="relative z-10 mx-auto mt-6 grid w-full max-w-6xl grid-cols-1 gap-4 rounded-2xl border border-white/30 bg-white/30 p-3 shadow-sm backdrop-blur-sm sm:p-4 md:grid-cols-2"
+          >
+            <div className="space-y-2">
+              <h2 className="font-serif text-xl font-bold text-[#1B3B2B] sm:text-2xl">
+                Welcome back, {currentUser.name}
+              </h2>
+              <div className="flex items-start gap-2">
+                <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#C29B38]" />
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-gray-600">
+                    Your current location
+                  </p>
+                  <p
+                    className="text-sm font-semibold text-[#1B3B2B]"
+                    role={locationStatus === "ready" ? "status" : undefined}
+                  >
+                    {locationStatus === "ready"
+                      ? currentLocation
+                      : locationStatus === "loading"
+                        ? "Finding your location..."
+                        : "Location has not been shared"}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleFindCurrentLocation}
+                disabled={
+                  locationStatus === "loading" || weatherStatus === "loading"
+                }
+                className="text-xs font-semibold text-[#1B3B2B] underline underline-offset-4 transition hover:text-[#C29B38] disabled:cursor-wait disabled:opacity-60"
+              >
+                {locationStatus === "loading" || weatherStatus === "loading"
+                  ? "Finding your location..."
+                  : locationStatus === "ready"
+                    ? "Refresh location"
+                    : "Use my location"}
+              </button>
+              {locationError ? (
+                <p role="alert" className="max-w-lg text-xs text-red-700">
+                  {locationError}
+                </p>
+              ) : (
+                <p className="max-w-lg text-[10px] text-gray-700">
+                  Your browser will ask permission. Coordinates are used to find
+                  your location and local weather, and are not saved to your profile.
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-1 md:text-right">
+              <div className="inline-flex items-center gap-2 md:flex md:justify-end">
+                <CloudSun className="h-5 w-5 shrink-0 text-[#C29B38]" />
+                <h2 className="text-xs font-bold uppercase tracking-[0.18em] text-[#1B3B2B]">
+                  Weather around you
+                </h2>
+              </div>
+              {weatherStatus === "ready" && homeWeather ? (
+                <>
+                  <p className="text-lg font-semibold text-[#1B3B2B]">
+                    {homeWeather.temperatureC !== null
+                      ? `${Math.round(homeWeather.temperatureC)}°C`
+                      : "Local forecast"}
+                    {homeWeather.precipitationProbability !== null &&
+                      ` · ${Math.round(homeWeather.precipitationProbability)}% rain chance`}
+                  </p>
+                  <p className="text-xs text-gray-700">
+                    {homeWeather.date ? `Today · ${homeWeather.date}` : "Today's forecast"}
+                    {homeWeather.precipitationMm !== null &&
+                      ` · ${homeWeather.precipitationMm.toFixed(1)} mm expected`}
+                  </p>
+                </>
+              ) : (
+                <p className="text-sm text-gray-700">
+                  {weatherStatus === "loading"
+                    ? "Loading local forecast..."
+                    : weatherStatus === "error"
+                      ? "Local weather is unavailable right now. Please try again."
+                      : "Share your location to see the local forecast."}
+                </p>
+              )}
+              <p className="text-[10px] text-gray-600">
+                Weather data by Open-Meteo
+              </p>
+            </div>
+          </section>
+        )}
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 pt-6 border-t border-white/30 max-w-7xl mx-auto w-full mt-8 z-10">
           <div className="flex items-center space-x-3 p-4 rounded-2xl bg-white/40 backdrop-blur-md border border-white/40 shadow-md">
@@ -566,25 +1080,38 @@ const handleConfirmSaveTrip = async () => {
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Travel Style</label>
+                <label className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Travel Styles</label>
+                <p className="text-[10px] text-gray-500">Select one or more styles.</p>
                 <div className="grid grid-cols-2 gap-2">
-                  {travelStyles.map((style) => (
+                  {TRAVEL_STYLES.map((style) => {
+                    const isSelected = selectedTravelStyles.includes(style);
+                    return (
                     <button
                       key={style}
                       type="button"
-                      onClick={() => setTravelType(style)}
-                      className={`p-2.5 rounded-xl text-[11px] font-medium border transition-all text-center ${travelType === style ? 'bg-[#1B3B2B] text-white border-[#1B3B2B] font-bold shadow-sm' : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'}`}
+                      aria-pressed={isSelected}
+                      onClick={() =>
+                        setSelectedTravelStyles((selected) =>
+                          isSelected
+                            ? selected.length > 1
+                              ? selected.filter((item) => item !== style)
+                              : selected
+                            : [...selected, style]
+                        )
+                      }
+                      className={`p-2.5 rounded-xl text-[11px] font-medium border transition-all text-center ${isSelected ? 'bg-[#1B3B2B] text-white border-[#1B3B2B] font-bold shadow-sm' : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'}`}
                     >
                       {style}
                     </button>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
 
               <div className="space-y-1.5">
                 <label className="text-[11px] font-bold uppercase tracking-wider text-gray-500">Travel Group</label>
                 <div className="grid grid-cols-2 gap-2">
-                  {groupCategories.map((group) => (
+                  {GROUP_CATEGORIES.map((group) => (
                     <button
                       key={group}
                       type="button"
@@ -605,7 +1132,7 @@ const handleConfirmSaveTrip = async () => {
                     onChange={(e) => setBudgetLevel(e.target.value)}
                     className="w-full bg-gray-50 border border-gray-200 rounded-xl p-2.5 text-xs font-semibold text-gray-800 focus:outline-none focus:border-[#C29B38]"
                   >
-                    {budgetLevels.map((b) => <option key={b} value={b}>{b}</option>)}
+                    {BUDGET_LEVELS.map((b) => <option key={b} value={b}>{b}</option>)}
                   </select>
                 </div>
 
@@ -736,19 +1263,37 @@ const handleConfirmSaveTrip = async () => {
                   {errorMessage}
                 </p>
               )}
+              {journeySaveStatus === 'saved' && (
+                <p role="status" className="mt-3 text-xs font-medium text-emerald-800">
+                  Journey saved to your profile.
+                </p>
+              )}
+              {journeySaveStatus === 'sign-in' && (
+                <p role="status" className="mt-3 text-xs font-medium text-gray-700">
+                  <Link href="/auth" className="font-bold text-[#1B3B2B] underline">
+                    Sign in
+                  </Link>{' '}
+                  to save this journey to your profile.
+                </p>
+              )}
+              {journeySaveStatus === 'error' && (
+                <p role="alert" className="mt-3 text-xs font-medium text-red-700">
+                  Your journey was generated, but could not be saved. Please try again.
+                </p>
+              )}
             </div>
           </div>
 
-          <div className="lg:col-span-7 h-full">
+          <div id="itinerary-map" className="lg:col-span-7 h-full">
             <div className="bg-white rounded-3xl p-4 shadow-xl border border-amber-900/15 relative overflow-hidden flex flex-col justify-between h-full">
               <div className="flex justify-between items-center mb-4 px-2">
                 <div className="flex items-center gap-2">
                   <span className="w-3 h-3 rounded-full bg-emerald-500 animate-pulse"></span>
-                  <span className="text-xs font-bold text-[#1B3B2B]">Interactive Route Map</span>
+                  <span className="text-xs font-bold text-[#1B3B2B]">OpenStreetMap Preview and Google Maps</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="text-[11px] bg-gray-100 text-gray-700 font-semibold px-2.5 py-1 rounded-lg border border-gray-200 flex items-center gap-1">
-                    <Layers className="w-3 h-3 text-[#C29B38]" /> OpenStreetMap / OSRM
+                    <Layers className="w-3 h-3 text-[#C29B38]" /> Standard Map Tiles
                   </span>
                 </div>
               </div>
@@ -762,7 +1307,9 @@ const handleConfirmSaveTrip = async () => {
                   recommendedLocations={recommendedLocations}
                   selectedLocation={selectedLocation}
                   previousLocation={previousLocation}
+                  itineraryRoute={itineraryRoute}
                   onRouteMetrics={setSelectedRouteMetrics}
+                  onRouteWeather={setRouteWeatherInsight}
                 />
               </div>
 
@@ -773,11 +1320,9 @@ const handleConfirmSaveTrip = async () => {
                   </span>
 
                   <span className="text-xs sm:text-sm font-serif font-bold text-[#1B3B2B]">
-                    {selectedLocation
-                      ? selectedRouteMetrics && selectedRouteMetrics.totalDistanceKm > 0
-                        ? `${selectedRouteMetrics.totalDistanceKm.toFixed(1)} km`
-                        : '—'
-                      : metrics.totalDistanceKm > 0
+                    {selectedRouteMetrics?.totalDistanceKm
+                      ? `${selectedRouteMetrics.totalDistanceKm.toFixed(1)} km`
+                      : !itineraryRoute && metrics.totalDistanceKm > 0
                         ? `${metrics.totalDistanceKm} km`
                         : '—'}
                   </span>
@@ -789,11 +1334,9 @@ const handleConfirmSaveTrip = async () => {
                   </span>
 
                   <span className="text-xs sm:text-sm font-serif font-bold text-[#1B3B2B]">
-                    {selectedLocation
-                      ? selectedRouteMetrics
-                        ? formatTravelTime(selectedRouteMetrics.estimatedDurationMinutes)
-                        : '—'
-                      : metrics.estimatedDurationHours > 0
+                    {selectedRouteMetrics?.estimatedDurationMinutes
+                      ? formatTravelTime(selectedRouteMetrics.estimatedDurationMinutes)
+                      : !itineraryRoute && metrics.estimatedDurationHours > 0
                         ? `${metrics.estimatedDurationHours} hrs`
                         : '—'}
                   </span>
@@ -805,11 +1348,58 @@ const handleConfirmSaveTrip = async () => {
                   </span>
 
                   <span className="text-xs sm:text-sm font-serif font-bold text-[#1B3B2B]">
-                    {selectedLocation
-                      ? `${selectedWaypointCount} Stops`
-                      : '—'}
+                    {itineraryRoute
+                      ? `${Math.max(0, itineraryRoute.length - 2)} Stops`
+                      : selectedLocation
+                        ? `${selectedRouteMetrics?.waypointCount ?? selectedWaypointCount} Stops`
+                        : waypoints.length > 0
+                          ? `${waypoints.length} Stops`
+                          : '—'}
                   </span>
                 </div>
+              </div>
+
+              <div className="mt-4 p-4 rounded-2xl bg-[#1B3B2B]/5 border border-[#1B3B2B]/10 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#1B3B2B] flex items-center gap-1">
+                    🌦️ Live Route Weather
+                  </span>
+                  <span
+                    className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                      routeWeatherInsight.status === "high" ||
+                      routeWeatherInsight.status === "error"
+                        ? "bg-red-100 text-red-800"
+                        : routeWeatherInsight.status === "moderate" ||
+                            routeWeatherInsight.status === "loading"
+                          ? "bg-amber-100 text-amber-900"
+                          : routeWeatherInsight.status === "low"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : "bg-gray-100 text-gray-700"
+                    }`}
+                  >
+                    {routeWeatherInsight.label}
+                  </span>
+                </div>
+                <p className="text-xs text-gray-600 leading-relaxed font-medium">
+                  {routeWeatherInsight.message}
+                </p>
+                {routeWeatherInsight.forecastDate && (
+                  <p className="text-[10px] text-gray-500">
+                    Forecast date: {routeWeatherInsight.forecastDate}
+                  </p>
+                )}
+                <p className="text-[10px] text-gray-500">
+                  Weather forecast by{" "}
+                  <a
+                    href="https://open-meteo.com/"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline hover:text-[#1B3B2B]"
+                  >
+                    Open-Meteo
+                  </a>
+                  .
+                </p>
               </div>
 
               {selectedLocation && (
@@ -829,11 +1419,16 @@ const handleConfirmSaveTrip = async () => {
           <div className="flex flex-col md:flex-row md:items-center justify-between border-b border-gray-100 pb-6 gap-4">
             <div>
               <span className="text-xs font-bold uppercase tracking-widest text-[#C29B38] flex items-center gap-1.5 mb-1">
-                <Sparkles className="w-3.5 h-3.5" /> AI Generated Blueprint
+                <Sparkles className="w-3.5 h-3.5" />
+                {itinerary?.source === "destination-catalog"
+                  ? "Selected Destination Route"
+                  : itinerary?.source === "trending-catalog"
+                    ? "Selected Trending Route"
+                    : "AI Generated Blueprint"}
               </span>
 
               <h3 className="text-2xl sm:text-3xl font-serif font-bold text-[#1B3B2B]">
-                {itinerary?.title || `${durationDays} ${travelType} Experience`}
+                {itinerary?.title || `${durationDays} ${selectedTravelStyles.join(", ")} Experience`}
               </h3>
             </div>
 
@@ -1014,7 +1609,7 @@ const handleConfirmSaveTrip = async () => {
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="bg-[#FDFBF7] p-3.5 rounded-2xl border border-amber-900/10 text-center">
                   <span className="text-[10px] font-bold text-gray-400 uppercase block">Travel Style</span>
-                  <span className="text-xs font-semibold text-[#1B3B2B]">{travelType}</span>
+                  <span className="text-xs font-semibold text-[#1B3B2B]">{selectedTravelStyles.join(", ")}</span>
                 </div>
                 <div className="bg-[#FDFBF7] p-3.5 rounded-2xl border border-amber-900/10 text-center">
                   <span className="text-[10px] font-bold text-gray-400 uppercase block">Group Type</span>
@@ -1033,10 +1628,16 @@ const handleConfirmSaveTrip = async () => {
 
             <div className="lg:col-span-5 bg-[#FDFBF7] rounded-3xl p-6 border border-amber-900/15 space-y-6 flex flex-col justify-between">
               <div className="space-y-4">
-                <div className="flex items-center justify-between border-b border-amber-900/10 pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-900/10 pb-3">
                   <h4 className="font-serif font-bold text-base text-[#1B3B2B] flex items-center gap-2">
                     <Calculator className="w-4 h-4 text-[#C29B38]" /> Estimated Trip Budget
                   </h4>
+
+                  {isUsingRoughEstimate && (
+                    <span className="rounded-full bg-amber-100 px-2 py-1 text-[9px] font-bold uppercase tracking-wide text-amber-900">
+                      Rough estimate
+                    </span>
+                  )}
 
                   <div className="flex items-center gap-1 text-[11px] font-semibold text-gray-600">
                     <span>Currency:</span>
@@ -1054,8 +1655,8 @@ const handleConfirmSaveTrip = async () => {
                 </div>
 
                 <div className="space-y-2.5 text-xs">
-                  {items.length > 0 ? (
-                    items.map((item, index) => {
+                  {budgetItems.length > 0 ? (
+                    budgetItems.map((item, index) => {
                       const itemCost = Number(item.cost) || 0;
                       const itemDays = Number(item.days) || 0;
                       const itemTotal = itemCost * itemDays;
@@ -1092,7 +1693,9 @@ const handleConfirmSaveTrip = async () => {
                   ) : (
                     <div className="py-5 text-center">
                       <p className="text-xs text-gray-500 font-medium">
-                        Budget details will appear after generating your AI itinerary.
+                        {itinerary?.source === "destination-catalog"
+                          ? "Destination previews do not include a cost estimate."
+                          : "No cost data is available for this itinerary."}
                       </p>
                     </div>
                   )}
@@ -1105,16 +1708,18 @@ const handleConfirmSaveTrip = async () => {
 
                   <div className="text-right">
                     <span className="text-2xl font-serif font-bold text-[#1B3B2B]">
-                      {formatCurrency(totalInBase)}
+                      {budgetItems.length > 0
+                        ? formatCurrency(totalInBase)
+                        : "Unavailable"}
                     </span>
 
-                    {baseCurrency !== 'USD' && (
+                    {budgetItems.length > 0 && baseCurrency !== 'USD' && (
                       <span className="text-[11px] text-gray-500 font-medium block">
                         Original estimate: {formatUSD(totalInBase)}
                       </span>
                     )}
 
-                    {baseCurrency !== 'LKR' && (
+                    {budgetItems.length > 0 && baseCurrency !== 'LKR' && (
                       <span className="text-[11px] text-gray-500 font-medium block">
                         ≈ LKR {totalInLKR.toLocaleString('en-US', {
                           maximumFractionDigits: 0
@@ -1124,7 +1729,7 @@ const handleConfirmSaveTrip = async () => {
                   </div>
                 </div>
 
-                {items.length > 0 && (
+                {budgetItems.length > 0 && (
                   <div className="flex justify-between items-baseline">
                     <span className="text-xs font-bold uppercase tracking-wider text-gray-500">
                       Est. Cost Per Person
@@ -1136,7 +1741,9 @@ const handleConfirmSaveTrip = async () => {
                 )}
 
                 <p className="text-[10px] text-gray-400 font-medium text-center pt-2">
-                  *Estimates cover accommodation, transport, dining, and entry activities for the selected parameters. Currency conversions are approximate.
+                  {isUsingRoughEstimate
+                    ? "*Rough estimate uses fixed USD rates by budget tier, group size, trip length, and transport mode. It is not a live quote; actual costs vary."
+                    : "*Estimates cover accommodation, transport, dining, and entry activities for the selected parameters. Currency conversions are approximate."}
                 </p>
               </div>
             </div>
@@ -1185,7 +1792,15 @@ const handleConfirmSaveTrip = async () => {
             <ul className="space-y-2 text-xs sm:text-sm text-gray-600">
               <li><a href="/auth" className="hover:text-[#C29B38] transition">Sign In / Sign Up</a></li>
               <li><a href="/user" className="hover:text-[#C29B38] transition">User Profile</a></li>
-              <li><a href="#privacy" className="hover:text-[#C29B38] transition">Privacy Policy</a></li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => setPrivacyOpen(true)}
+                  className="hover:text-[#C29B38] transition"
+                >
+                  Privacy Policy
+                </button>
+              </li>
             </ul>
           </div>
         </div>
@@ -1195,6 +1810,119 @@ const handleConfirmSaveTrip = async () => {
           <p className="mt-2 sm:mt-0">Designed for smart travelers across Sri Lanka 🇱🇰</p>
         </div>
       </footer>
+
+      <dialog
+        ref={privacyDialogRef}
+        aria-labelledby="privacy-policy-title"
+        onClose={() => setPrivacyOpen(false)}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) {
+            event.currentTarget.close();
+          }
+        }}
+        className="m-auto max-h-[85vh] w-[min(90vw,48rem)] rounded-3xl bg-white p-0 text-[#2A211C] shadow-2xl backdrop:bg-black/60 backdrop:backdrop-blur-sm"
+      >
+        <div className="flex items-start justify-between gap-6 border-b border-gray-100 px-6 py-5 sm:px-8">
+          <div>
+            <h2
+              id="privacy-policy-title"
+              className="font-serif text-2xl font-bold text-[#1B3B2B]"
+            >
+              Privacy Policy
+            </h2>
+            <p className="mt-1 text-xs text-gray-500">
+              Last updated December 13, 2026
+            </p>
+          </div>
+          <button
+            type="button"
+            autoFocus
+            onClick={() => privacyDialogRef.current?.close()}
+            aria-label="Close privacy policy"
+            className="rounded-full p-2 text-gray-500 transition hover:bg-gray-100 hover:text-[#1B3B2B]"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <div className="max-h-[calc(85vh-6rem)] space-y-5 overflow-y-auto px-6 py-6 text-sm leading-relaxed text-gray-700 sm:px-8">
+          <p>
+            CeylonWise respects your privacy. This policy explains what
+            information may be used when you plan trips, save routes, or use
+            your account.
+          </p>
+
+          <section>
+            <h3 className="mb-1 font-bold text-[#1B3B2B]">
+              Information we use
+            </h3>
+            <p>
+              This may include your account name and email address, travel
+              preferences, places you enter, itinerary prompts, saved routes,
+              previous trips, and favorite destinations. The site uses an
+              essential session cookie to keep you signed in.
+            </p>
+          </section>
+
+          <section>
+            <h3 className="mb-1 font-bold text-[#1B3B2B]">
+              How information is used
+            </h3>
+            <p>
+              Information is used to operate your account, create personalized
+              itinerary suggestions, calculate routes, display map locations,
+              and save the trips and destinations you choose to keep.
+            </p>
+          </section>
+
+          <section>
+            <h3 className="mb-1 font-bold text-[#1B3B2B]">
+              Service providers
+            </h3>
+            <p>
+              When you request an AI itinerary, relevant prompts and travel
+              preferences are sent to the configured AI provider. Place
+              searches and coordinates you choose to share for a location
+              lookup are sent to OpenStreetMap Nominatim, route calculations to
+              the Open Source Routing Machine (OSRM), weather coordinates to
+              Open-Meteo, and map tiles are provided by OpenStreetMap.
+              These services may process the location or route information
+              needed to answer your request under their own privacy policies.
+            </p>
+          </section>
+
+          <section>
+            <h3 className="mb-1 font-bold text-[#1B3B2B]">
+              Sharing, security, and retention
+            </h3>
+            <p>
+              CeylonWise does not sell personal information. Information may be
+              handled by the service providers listed above or disclosed when
+              required by law. Reasonable safeguards are used, but no online
+              service can guarantee absolute security. Information is retained
+              only as long as needed to provide and maintain the service or
+              meet applicable obligations.
+            </p>
+          </section>
+
+          <section>
+            <h3 className="mb-1 font-bold text-[#1B3B2B]">
+              Your choices and policy updates
+            </h3>
+            <p>
+              Avoid including sensitive personal information in itinerary
+              prompts. You may stop using the service at any time. This policy
+              may be updated as the service changes; the latest version will be
+              available here.
+            </p>
+          </section>
+
+          <p className="text-xs text-gray-500">
+            This is a general privacy notice and may need to be adapted to the
+            service operator’s actual practices and applicable laws.
+          </p>
+        </div>
+      </dialog>
     </main>
   );
 }
