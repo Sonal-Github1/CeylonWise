@@ -183,8 +183,7 @@ async function geocodePlace(
       !Number.isFinite(lon) ||
       (lat === 0 && lon === 0)
     ) {
-      console.error("Invalid geocoding response:", place, result);
-      return null;
+            return null;
     }
 
     return { lat, lon };
